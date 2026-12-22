@@ -1,0 +1,299 @@
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+
+@MainActor
+final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+    private var status: NSStatusItem!
+    private var panel: FloatingPanel!
+    private var model: Model!
+    private var target: NSRunningApplication?
+    private var hotKey: EventHotKeyRef?
+    private var monitor: Any?
+    private var polling: Timer?
+    private var promptedForPaste = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        let directory = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+            .appendingPathComponent("local.sametdemir.Pano",isDirectory:true)
+        do { model = try Model(directory:directory,board:Board(.general)) }
+        catch { NSAlert(error:error).runModal(); NSApp.terminate(nil); return }
+        model.onClose = { [weak self] in self?.close() }
+        model.onPaste = { [weak self] in self?.paste() }
+        model.onShortcut = { [weak self] in self?.register($0) ?? false }
+        setupMenu()
+        panel = FloatingPanel(contentRect:NSRect(x:0,y:0,width:706,height:476),styleMask:[.borderless],backing:.buffered,defer:false)
+        panel.level = .floating
+        panel.hasShadow = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.isMovableByWindowBackground = true
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.moveToActiveSpace,.fullScreenAuxiliary]
+        panel.delegate = self
+        panel.install(model)
+        model.restoreVaultFocus = { [weak self] in
+            guard let self, self.panel.isVisible, !NSApp.isHidden, self.panel.attachedSheet == nil else { return }
+            // An accessory app can stay inactive after the system password dialog.
+            // Do not take focus back from an unrelated app the user switched to.
+            if let front = NSWorkspace.shared.frontmostApplication,
+               front.activationPolicy == .regular, front.processIdentifier != self.target?.processIdentifier,
+               front.processIdentifier != getpid() { return }
+            self.activatePanel()
+        }
+        model.vaultPanelFocused = { [weak panel] in
+            guard let panel else { return false }
+            return panel.isVisible && panel.isKeyWindow && NSApp.isActive && panel.attachedSheet == nil
+        }
+
+        var spec = EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(),{ _,_,_ in
+            DispatchQueue.main.async { (NSApp.delegate as? Delegate)?.toggle() }
+            return noErr
+        },1,&spec,nil,nil)
+        let registered = register(model.shortcut)
+        monitor = NSEvent.addLocalMonitorForEvents(matching:[.keyDown,.leftMouseDown,.scrollWheel]) { [weak self] event in
+            guard let self else { return event }
+            return self.key(event)
+        }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification,NSWorkspace.sessionDidResignActiveNotification,NSWorkspace.screensDidSleepNotification] {
+            center.addObserver(self,selector:#selector(secure),name:name,object:nil)
+        }
+        DistributedNotificationCenter.default().addObserver(self,selector:#selector(secure),name:Notification.Name("com.apple.screenIsLocked"),object:nil)
+        polling = Timer.scheduledTimer(timeInterval:0.45,target:self,selector:#selector(poll),userInfo:nil,repeats:true)
+        Timer.scheduledTimer(timeInterval:12,target:self,selector:#selector(sync),userInfo:nil,repeats:true)
+        if !model.ready { show(.welcome) }
+        else if !registered { show(.preferences) }
+        if CommandLine.arguments.contains("--request-paste-access") {
+            requestPasteAccess()
+        }
+        sync()
+    }
+    private func setupMenu() {
+        let main = NSMenu()
+        let edit = NSMenu()
+        for (label,selector,key) in [("Kes","cut:","x"),("Kopyala","copy:","c"),("Yapıştır","paste:","v"),("Tümünü seç","selectAll:","a")] {
+            edit.addItem(withTitle:label,action:Selector(selector),keyEquivalent:key)
+        }
+        main.addItem(withTitle:"Pano",action:nil,keyEquivalent:"")
+        main.addItem(withTitle:"Düzen",action:nil,keyEquivalent:"").submenu = edit
+        NSApp.mainMenu = main
+        status = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+        status.button?.image = NSImage(systemSymbolName:"list.clipboard",accessibilityDescription:"Pano")
+        let menu = NSMenu()
+        menu.delegate = self
+        status.menu = menu
+    }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if !menu.items.isEmpty { menu.removeAllItems() }
+        func item(_ title: String,_ action: Selector) {
+            menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
+        }
+        item("Pano’yu aç",#selector(openPanel))
+        if model.ready {
+            if model.denied { menu.addItem(withTitle:"Pano erişimi kapalı",action:nil,keyEquivalent:"") }
+            if hotKey == nil { menu.addItem(withTitle:"Kısayol kullanılamıyor",action:nil,keyEquivalent:"") }
+            item(model.paused ? "Kaydı sürdür" : "Kaydı duraklat",#selector(pause))
+            item("Ayarlar…",#selector(settings))
+        }
+        menu.addItem(.separator())
+        item("Pano’dan çık",#selector(quit))
+    }
+    private func register(_ choice: Int) -> Bool {
+        let modifiers = [cmdKey | shiftKey,cmdKey | optionKey,controlKey | optionKey]
+        guard modifiers.indices.contains(choice) else { return false }
+        if choice == model.shortcut && hotKey != nil { return true }
+        var token: EventHotKeyRef?
+        let id = EventHotKeyID(signature:0x50414e4f,id:1)
+        guard RegisterEventHotKey(UInt32(kVK_ANSI_V),UInt32(modifiers[choice]),id,GetApplicationEventTarget(),0,&token) == noErr else { return false }
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        hotKey = token
+        return true
+    }
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
+        openPanel()
+        return true
+    }
+    @objc func poll() { model.poll() }
+    @objc func sync() { model.sync() }
+    @objc func settings() { show(.preferences) }
+    @objc func quit() { NSApp.terminate(nil) }
+    @objc func pause() {
+        model.pause()
+        status.button?.image = NSImage(systemSymbolName:model.paused ? "pause.circle" : "list.clipboard",accessibilityDescription:"Pano")
+    }
+    @objc func openPanel() { show(.history) }
+    @objc func secure() { model.board.expire(); close() }
+    func toggle() {
+        guard panel.attachedSheet == nil else { return }
+        if panel.isVisible { close() } else { openPanel() }
+    }
+    func show(_ page: Model.Page) {
+        model.checkPasteAccess()
+        target = nil
+        if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            target = app
+        }
+        model.show(model.ready ? page : .welcome)
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        if let frame = screen?.visibleFrame {
+            panel.setFrameOrigin(NSPoint(x:frame.midX-panel.frame.width/2,y:frame.midY-panel.frame.height/2))
+        }
+        activatePanel()
+    }
+    private func activatePanel() {
+        NSApp.activate(ignoringOtherApps:true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+    func close() {
+        model.dismiss()
+        panel.orderOut(nil)
+        if NSApp.isActive { NSApp.hide(nil) }
+    }
+    func windowDidResignKey(_ notification: Notification) {
+        guard panel.attachedSheet == nil, model.auth == nil, panel.isVisible else { return }
+        model.dismiss()
+        panel.orderOut(nil)
+    }
+    func applicationDidResignActive(_ notification: Notification) {
+        if model.auth == nil { model.lock() }
+    }
+    func applicationWillTerminate(_ notification: Notification) {
+        model?.board.expire()
+        model?.lock()
+    }
+    private func requestPasteAccess() {
+        guard !promptedForPaste else { return }
+        promptedForPaste = true
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
+    }
+    func paste() {
+        let change = model.board.board.changeCount
+        let destination = panel.isKeyWindow ? target : nil
+        close()
+        model.checkPasteAccess()
+        guard model.pasteAllowed else {
+            fallback()
+            requestPasteAccess()
+            return
+        }
+        guard let target = destination, !target.isTerminated else {
+            fallback()
+            return
+        }
+        if !target.isActive { _ = target.activate(options:[]) }
+        let session = model.focusID
+        Task {
+            // Activation is asynchronous. Wait for focus to settle, but never follow
+            // a switch to a different app or paste a newer clipboard value.
+            var focused = false
+            for _ in 0..<16 {
+                try? await Task.sleep(for:.milliseconds(40))
+                guard model.focusID == session, !panel.isVisible, !target.isTerminated,
+                      model.board.board.changeCount == change else { return }
+                let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                if front == target.processIdentifier && target.isActive {
+                    if focused {
+                        sendPaste(to:target)
+                        return
+                    }
+                    focused = true
+                } else if focused || (front != nil && front != getpid() && front != target.processIdentifier) {
+                    break
+                }
+            }
+            fallback()
+        }
+    }
+    private func sendPaste(to target: NSRunningApplication) {
+        guard let down = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:true),
+              let up = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:false) else {
+            fallback()
+            return
+        }
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        down.postToPid(target.processIdentifier)
+        up.postToPid(target.processIdentifier)
+    }
+    private func fallback() {
+        status.button?.toolTip = "Kopyalandı · hedefte ⌘V kullan"
+        status.button?.image = NSImage(systemSymbolName:"doc.on.doc",accessibilityDescription:"⌘V kullan")
+        DispatchQueue.main.asyncAfter(deadline:.now()+3) { [weak self] in
+            self?.status.button?.image = NSImage(systemSymbolName:"list.clipboard",accessibilityDescription:"Pano")
+            self?.status.button?.toolTip = nil
+        }
+    }
+    func key(_ event: NSEvent) -> NSEvent? {
+        guard panel.isKeyWindow, panel.attachedSheet == nil else { return event }
+        model.activity()
+        guard event.type == .keyDown else { return event }
+        if model.imageExpanded {
+            if event.keyCode == 53 {
+                model.setImageExpanded(false)
+                return nil
+            }
+            if event.modifierFlags.contains(.command) {
+                switch event.charactersIgnoringModifiers {
+                case "+", "=": model.zoomImage(to:model.imageZoom * 1.25); return nil
+                case "-", "_": model.zoomImage(to:model.imageZoom / 1.25); return nil
+                case "0": model.zoomImage(to:1); return nil
+                default: break
+                }
+            }
+            if [125,126].contains(event.keyCode) { return event }
+        }
+        if event.keyCode == 53 {
+            switch model.page {
+            case .edit: model.show(.vault)
+            case .preferences,.vault: model.show(.history)
+            default: close()
+            }
+            return nil
+        }
+        guard model.page == .history || model.page == .vault else { return event }
+        switch event.keyCode {
+        case 125,126:
+            if event.modifierFlags.contains(.shift), panel.firstResponder is PreviewTextView { return event }
+            model.step(event.keyCode == 125 ? 1 : -1)
+        case 36,76:
+            guard !event.isARepeat else { return nil }
+            if model.page == .history { model.pasteHistory(model.selected) }
+            else if model.vault == nil { model.unlock() }
+            else { model.perform(model.selected) }
+        case 8 where event.modifierFlags.contains(.command):
+            if model.previewSelection.isEmpty, let field = panel.firstResponder as? NSTextView, field.isFieldEditor,
+               field.selectedRange().length > 0 { return event }
+            model.copyShortcut()
+        case 43 where event.modifierFlags.contains(.command): model.show(.preferences)
+        default: return event
+        }
+        return nil
+    }
+}
+
+@main
+struct PanoApp {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        if CommandLine.arguments.contains("--enable-login-item") || CommandLine.arguments.contains("--check-login-item") {
+            if CommandLine.arguments.contains("--enable-login-item") {
+                do { try LoginItem.setEnabled(true) }
+                catch { print("Registration failed: \(error)") }
+            }
+            print("LoginItem=\(LoginItem.description)")
+            return
+        }
+        // A Launch Services probe must use the app's own identity. Do not start
+        // clipboard capture, register shortcuts or open the user's database.
+        if CommandLine.arguments.contains("--check-paste-access") {
+            print("Accessibility=\(AXIsProcessTrusted()) PostEvent=\(CGPreflightPostEventAccess())")
+            return
+        }
+        let delegate = Delegate()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
