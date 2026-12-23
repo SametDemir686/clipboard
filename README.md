@@ -43,6 +43,7 @@ Panelde turuncu izin uyarısı varsa tıkla. Sistem Ayarları → Gizlilik ve G�
 - Önizlemede metin seçip Enter’a bas veya **Seçimi yapıştır** düğmesine tıkla. Panel kapanır ve seçtiğin bölüm önceki uygulamaya düz metin olarak yapıştırılır. Metin seçili değilse Enter kaydın tamamını yapıştırır. Satıra çift tıklamak her zaman o kaydın tamamını yapıştırır.
 - macOS Erişilebilirlik izni yoksa ilk otomatik yapıştırma denemesinde izin istenir. İzin verene kadar hedefte ⌘V kullan.
 - Sağdaki önizlemede metnin veya bağlantının istediğin bölümünü sürükleyerek seç. **Seçimi kopyala** ya da ⌘C ile yalnızca o bölümü düz metin olarak kopyala. Seçim yoksa ⌘C kaydın tamamını kopyalar.
+- Bağlantı satırında kopyalama simgesinin solundaki **↗** ile o adresi doğrudan açabilirsin. Seçili bağlantıyı açmak için sağ paneldeki **Tarayıcıda aç** düğmesini veya ⌘O kısayolunu da kullanabilirsin. Adres açıldığında panel kapanır, pano içeriği korunur.
 - Kaydın sağındaki simge, önizlemedeki seçimi değiştirmeden kaydın tamamını özgün biçimleriyle kopyalar. Panel açık kalır. Kasa şifreleri otomatik yapıştırılmaz.
 - Sağ tıkla tek kaydı sil. Ayarlardan geçmişi temizle veya uygulamaları hariç tut. Eşitleme açıkken silme işlemleri ortak geçmişe de yansır.
 - Pano erişimi engellenirse Sistem Ayarları’nda uygulamanın diğer uygulamalardan yapıştırma iznini kontrol et. Sürekli kayıt için izin verilmeli.

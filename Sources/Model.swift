@@ -51,6 +51,7 @@ final class Model: ObservableObject {
     var onPaste: () -> Void = {}
     var onShortcut: (Int) -> Bool = { _ in false }
     var onClose: () -> Void = {}
+    var openURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     var ready: Bool { UserDefaults.standard.bool(forKey:"consent") }
     let thumbnails = NSCache<NSUUID,NSImage>()
 
@@ -111,6 +112,17 @@ final class Model: ObservableObject {
     func selectPreviewText(_ text: String, for id: UUID) {
         guard page == .history, selected == id, previewSelection != text else { return }
         previewSelection = text
+    }
+    func linkDestination(for row: Row) -> URL? {
+        guard page == .history, row.kind == .link ||
+            ((row.kind == .rich || row.kind == .text) && row.search.localizedCaseInsensitiveContains("http")) else { return nil }
+        // Titles may be truncated or differ from the actual pasteboard URL.
+        return try? history.clip(row.id).browserURL
+    }
+    func openLink(_ url: URL) {
+        guard page == .history else { return }
+        if openURL(url) { onClose() }
+        else { tell("Bağlantı açılamadı") }
     }
     func copyShortcut() {
         if let id = selected, page == .history, !previewSelection.isEmpty {

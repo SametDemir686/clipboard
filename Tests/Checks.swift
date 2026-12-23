@@ -106,6 +106,72 @@ struct Checks {
         sample.text = nil
         check(Row(sample).recognizedText == nil,"image-only Excel clips still use OCR")
     }
+    @MainActor static func checkLinks(at directory: URL, board: Board) async throws {
+        var sample = Clip(source:"Notlar")
+        for text in ["not https://example.com","file:///tmp/test","mailto:test@example.com",
+                     "javascript:alert(1)","https://name@example.org","https:///path","https://a.test\nhttps://b.test"] {
+            sample.text = text
+            check(sample.browserURL == nil,"ignore unsupported or ambiguous link")
+        }
+        sample.text = "  http://example.com/path?q=1#part\n"
+        check(sample.browserURL?.absoluteString == "http://example.com/path?q=1#part","plain web address keeps query and fragment")
+        var link = Clip(source:"Safari")
+        link.url = "https://github.com/SametDemir686/clipboard"
+        check(link.size == ByteCountFormatter.string(fromByteCount:Int64(link.url!.utf8.count),countStyle:.file),"URL-only clip displays address size")
+        let m = try Model(directory:directory,board:board)
+        var note = Clip(source:"Notlar",date:link.date.addingTimeInterval(-180))
+        note.text = "Toplantı notları"
+        var richLink = Clip(source:"Mail",date:link.date.addingTimeInterval(-90))
+        richLink.text = "Swift belgeleri"
+        richLink.url = "https://www.swift.org/documentation/"
+        richLink.html = Data("<b>Swift belgeleri</b>".utf8)
+        try m.history.insert(note)
+        try m.history.insert(richLink)
+        try m.history.insert(link)
+        try m.reload()
+        m.show(.history)
+        m.selected = link.id
+        check(m.linkDestination(for:Row(note)) == nil && m.linkDestination(for:Row(richLink))?.absoluteString == richLink.url,"row icon follows actual web address")
+        let change = board.board.changeCount
+        var opened: [URL] = []
+        var closed = 0
+        m.openURL = { opened.append($0); return true }
+        m.onClose = { closed += 1 }
+        let panel = FloatingPanel(contentRect:NSRect(x:0,y:0,width:706,height:476),styleMask:.borderless,backing:.buffered,defer:false)
+        panel.install(m)
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        defer { panel.orderOut(nil) }
+        let host = panel.contentView!
+        try await Task.sleep(for:.milliseconds(150))
+        host.layoutSubtreeIfNeeded()
+        check(opened.isEmpty,"no automatic browser launch")
+        if CommandLine.arguments.contains("--preview"), let rep = host.bitmapImageRepForCachingDisplay(in:host.bounds) {
+            host.cacheDisplay(in:host.bounds,to:rep)
+            try rep.representation(using:.png,properties:[:])?.write(to:URL(fileURLWithPath:".build/link.png"))
+        }
+        m.selectPreviewText("clipboard",for:link.id)
+        click(NSPoint(x:630,y:380),in:panel)
+        try await Task.sleep(for:.milliseconds(100))
+        check(opened.count == 1 && opened.first?.absoluteString == link.url && closed == 1,"browser button opens complete address once and requests close")
+        check(board.board.changeCount == change,"open link preserves clipboard")
+        let unselected = m.rows[1]
+        guard let destination = m.linkDestination(for:unselected) else { fatalError("Missing second test link") }
+        click(NSPoint(x:303,y:305),in:panel)
+        try await Task.sleep(for:.milliseconds(100))
+        check(opened.count == 2 && opened.last == destination && closed == 2,"row icon opens its own unselected URL")
+        check(m.selected == link.id && board.board.changeCount == change,"row open preserves selection and clipboard")
+        click(NSPoint(x:337,y:305),in:panel)
+        try await Task.sleep(for:.milliseconds(100))
+        check(opened.count == 2 && m.copied == unselected.id,"adjacent copy button still copies without opening")
+        m.openURL = { _ in false }
+        m.openLink(destination)
+        check(closed == 2 && m.message == "Bağlantı açılamadı","failed launch keeps panel open")
+        m.openURL = { _ in fatalError("vault must not launch links") }
+        m.show(.vault)
+        m.openLink(destination)
+    }
     @MainActor static func checkPreviewSelection(at directory: URL, board: Board) async throws {
         let model = try Model(directory:directory,board:board)
         let pb = board.board
@@ -280,6 +346,7 @@ struct Checks {
         defer { pb.releaseGlobally() }
         let a = Board(pb), b = Board(pb)
         try checkSpreadsheet(at:base.appendingPathComponent("excel"),board:a)
+        try await checkLinks(at:base.appendingPathComponent("links"),board:a)
         try await checkPreviewSelection(at:base.appendingPathComponent("preview"),board:a)
         var link = text("https://example.com")
         link.url = link.text

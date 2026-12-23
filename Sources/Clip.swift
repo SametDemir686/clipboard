@@ -32,8 +32,18 @@ struct Clip: Codable, Identifiable {
         if !files.isEmpty { return .files }
         if png != nil { return .image }
         if rtf != nil || html != nil { return .rich }
-        if let s = url ?? text, let u = URL(string: s), ["http","https"].contains(u.scheme?.lowercased() ?? ""), u.host != nil, !s.contains(" ") { return .link }
+        if browserURL != nil { return .link }
         return .text
+    }
+    var browserURL: URL? {
+        guard files.isEmpty, png == nil,
+              let address = (url ?? text)?.trimmingCharacters(in:.whitespacesAndNewlines),
+              !address.contains(where: { $0.isWhitespace }),
+              let destination = URL(string:address),
+              let scheme = destination.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = destination.host, !host.isEmpty,
+              destination.user == nil, destination.password == nil else { return nil }
+        return destination
     }
     // Excel supplies both a rendered image and the actual cell values.
     // Preserve tabs, blank cells, leading zeros and the original line endings.
@@ -82,7 +92,7 @@ struct Clip: Codable, Identifiable {
         return "\(w) × \(h) px"
     }
     var size: String {
-        let count = [png,rtf,html].compactMap { $0?.count }.reduce(0,+) + (text?.utf8.count ?? 0)
+        let count = [png,rtf,html].compactMap { $0?.count }.reduce(0,+) + ((text ?? url)?.utf8.count ?? 0)
         return ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file)
     }
 }

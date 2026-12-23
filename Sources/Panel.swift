@@ -243,6 +243,7 @@ struct Record: View {
     let title: String
     let row: Row?
     @State private var hovered = false
+    @State private var destination: URL?
     private var chosen: Bool { m.selected == id }
     private var symbol: (String,Color) {
         switch row?.kind {
@@ -278,6 +279,15 @@ struct Record: View {
                 .simultaneousGesture(TapGesture(count:2).onEnded {
                     if row != nil { m.pasteHistory(id,wholeRecord:true) }
                 })
+            if let destination {
+                Button { m.openLink(destination) } label: {
+                    Image(systemName:"arrow.up.right.square")
+                        .foregroundStyle(chosen ? Color.blue : .secondary)
+                        .frame(width:30,height:30).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .help("Tarayıcıda aç · " + destination.absoluteString)
+                    .accessibilityLabel("Tarayıcıda aç · " + (destination.host ?? title))
+            }
             Button { m.perform(id) } label: {
                 Image(systemName:m.copied == id ? "checkmark" : "doc.on.doc")
                     .foregroundStyle(m.copied == id ? Color.green : chosen ? .blue : .secondary)
@@ -285,6 +295,7 @@ struct Record: View {
             }.buttonStyle(.plain).help(row == nil ? "Şifreyi kopyala" : "Kopyala")
                 .accessibilityLabel("Kopyala · " + title)
         }.padding(.trailing,4).background(chosen ? Color.blue.opacity(0.21) : Color.primary.opacity(hovered ? 0.06 : 0),in:RoundedRectangle(cornerRadius:10))
+            .onChange(of:id,initial:true) { _,_ in destination = row.flatMap { m.linkDestination(for:$0) } }
             .onHover { hovered = $0 }
     }
     func time(_ date: Date) -> String {
@@ -306,6 +317,21 @@ struct Detail: View {
     }
     private var recognized: String? { m.rows.first { $0.id == clip.id }?.recognizedText }
     private var isImage: Bool { clip.kind == .image }
+    private func linkBar(_ url: URL) -> some View {
+        HStack(spacing:7) {
+            Image(systemName:"globe").foregroundStyle(.blue)
+            Text(verbatim:url.host ?? "").font(.system(size:13,weight:.semibold))
+                .lineLimit(1).truncationMode(.middle).help(url.absoluteString)
+            Spacer(minLength:0)
+            Button { m.openLink(url) } label: {
+                Label("Tarayıcıda aç",systemImage:"arrow.up.right.square")
+                    .font(.system(size:12,weight:.medium))
+                    .foregroundStyle(.blue).padding(.horizontal,10).padding(.vertical,6)
+                    .background(.blue.opacity(0.14),in:RoundedRectangle(cornerRadius:7))
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).fixedSize().help("Tarayıcıda aç (⌘O)")
+        }.frame(height:28)
+    }
     @ViewBuilder private var copyText: some View {
         if !m.previewSelection.isEmpty || recognized?.isEmpty == false {
             Button { m.copyPreviewText(clip.id) } label: {
@@ -344,9 +370,13 @@ struct Detail: View {
         }.frame(height:32)
     }
     var body: some View {
+        let destination = clip.browserURL
+        let previewText = destination == nil ? (clip.text ?? clip.url) : (clip.url ?? clip.text)
         VStack(spacing:9) {
             if m.imageExpanded {
                 zoomBar
+            } else if let destination {
+                linkBar(destination)
             } else if isImage {
                 HStack(spacing:5) {
                     Picker("Önizleme",selection:Binding(get:{ showingText },set:{ value in
@@ -384,13 +414,13 @@ struct Detail: View {
                             if !FileManager.default.fileExists(atPath:url.path) { Text("Dosyaya erişilemiyor").foregroundStyle(.red) }
                         }
                     }.padding()
-                } else if let text = clip.text ?? clip.url {
+                } else if let text = previewText {
                     SelectablePreviewText(text:text,model:m,id:clip.id)
                 } else {
                     Text(clip.title).foregroundStyle(.secondary)
                 }
             }.frame(maxWidth:.infinity,maxHeight:m.imageExpanded ? .infinity : nil)
-                .frame(height:m.imageExpanded ? nil : isImage ? 182 : 205)
+                .frame(height:m.imageExpanded ? nil : isImage ? 182 : destination == nil ? 205 : 168)
                 .background(.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:11))
                 .clipShape(RoundedRectangle(cornerRadius:11))
             if !m.imageExpanded {

@@ -26,6 +26,8 @@ Aşağıdaki kısayollar, süreler, teknik tercihler ve ayrıntılı davranışl
 5. Tek tıklama, `↑` ve `↓` seçimi değiştirir. `↩` veya alt çubuktaki yapıştırma düğmesi paneli kapatır ve önceki uygulamaya önizlemede seçilen metni yapıştırır. Seçim yoksa kaydın tamamı yapıştırılır. Satıra çift tıklamak her zaman o kaydın tamamını yapıştırır. Hedef uygulama değişirse veya otomatik yapıştırma izni yoksa içerik yalnızca panoya alınır ve kullanıcıya `⌘V` önerilir.
 6. Her kaydın sağındaki kopyalama simgesi, seçimi değiştirmeden ve paneli kapatmadan kaydın tamamını panoya alır. Simge kısa süreliğine onay işaretine dönüşür. Önizlemede metin seçildiğinde **Seçimi kopyala** veya `⌘C` yalnızca seçilen bölümü düz metin olarak kopyalar. Seçim yoksa `⌘C` kaydın tamamını kopyalar. Alt çubukta yalnızca **Yapıştır** eylemi bulunur. `Esc` panoyu değiştirmeden paneli kapatır.
 
+7. Bağlantı satırlarında kopyalama simgesinin solundaki **↗** doğrudan o satırın HTTP veya HTTPS adresini açar. Seçili bağlantı için sağ paneldeki **Tarayıcıda aç** düğmesi veya `⌘O` aynı işlemi yapar. Pano içeriği korunur. Açılış başarılıysa panel kapanır. Açma başarısız olursa panel açık kalır ve hata mesajı gösterilir.
+
 ## Kayıt kuralları
 
 - Tek bir kopyalama işleminin farklı biçimleri tek kayıtta tutulur. Örneğin kalın yazı hem RTF hem düz metin sunuyorsa hedef uygulama uygun biçimi kullanabilir.

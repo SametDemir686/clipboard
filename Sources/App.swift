@@ -254,6 +254,11 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuD
             return nil
         }
         guard model.page == .history || model.page == .vault else { return event }
+        if event.modifierFlags.intersection([.command,.control,.option,.shift]) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "o", let url = model.current?.browserURL {
+            if !event.isARepeat { model.openLink(url) }
+            return nil
+        }
         switch event.keyCode {
         case 125,126:
             if event.modifierFlags.contains(.shift), panel.firstResponder is PreviewTextView { return event }
