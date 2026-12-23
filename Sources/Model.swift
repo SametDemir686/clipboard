@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CryptoKit
 import LocalAuthentication
 import SwiftUI
@@ -19,6 +20,8 @@ final class Model: ObservableObject {
     }
     @Published private(set) var previewSelection = ""
     @Published private(set) var imageExpanded = false
+    @Published private(set) var imageEditing = false
+    let imageCommands = PassthroughSubject<ImageEditCommand,Never>()
     @Published private(set) var imageZoom: CGFloat = 1
     var resizeForImage: (Bool) -> Void = { _ in }
     static let maxZoom: CGFloat = 8
@@ -98,8 +101,29 @@ final class Model: ObservableObject {
     func setImageExpanded(_ expanded: Bool) {
         guard expanded != imageExpanded, !expanded || current?.kind == .image else { return }
         imageZoom = 1
+        imageEditing = expanded && previewSelection.isEmpty
         imageExpanded = expanded
         resizeForImage(expanded)
+    }
+    func setImageEditing(_ editing: Bool) {
+        guard imageExpanded, imageEditing != editing else { return }
+        clearPreviewSelection()
+        imageEditing = editing
+    }
+    func handleImageShortcut(_ event: NSEvent) -> Bool {
+        guard imageEditing, event.type == .keyDown else { return false }
+        let modifiers = event.modifierFlags.intersection([.command,.shift,.option,.control])
+        let field = event.window?.firstResponder as? NSTextView
+        switch (event.charactersIgnoringModifiers?.lowercased(),modifiers) {
+        case ("z", .command), ("z", [.command,.shift]):
+            if field?.isFieldEditor == true { return false }
+            imageCommands.send(modifiers.contains(.shift) ? .redo : .undo)
+        case ("c", .command):
+            if let field, field.isFieldEditor, field.selectedRange().length > 0 { return false }
+            if !event.isARepeat { imageCommands.send(.copyAndClose) }
+        default: return false
+        }
+        return true
     }
     func zoomImage(to factor: CGFloat) {
         guard imageExpanded else { return }

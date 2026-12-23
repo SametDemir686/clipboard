@@ -54,11 +54,13 @@ Pano, geçmişteki ve yeni görselleri Apple Vision ile bu Mac’te arka planda 
 
 Excel’den kopyaladığın hücrelerin hem metni hem de görseli varsa Pano **Metin** sekmesini açar. **Metni kopyala** özgün hücre değerlerini satır ve sütun ayrımlarıyla birlikte kopyalar. **Görsel** sekmesinden tablo görüntüsüne geçebilirsin. Yalnızca görüntü içeren kayıtlarda metni tanımak için OCR kullanılır.
 
-**Görsel** sekmesinde çapraz ok simgesine tıklayarak önizlemeyi büyüt. Büyüteç düğmeleri, ⌘+ ve ⌘− veya izleme dörtgeninde iki parmakla açma ve kıstırma hareketiyle yakınlaştırmayı ayarla. Görseli kaydırarak istediğin bölüme git. **Sığdır** veya ⌘0 görselin tamamını gösterir. **Geri** veya Esc ile aynı kayda dönersin.
+**Görsel** sekmesinde çapraz ok simgesine tıklayarak önizlemeyi büyüt. **Metin seç** ile özgün görselde istediğin yazının üzerinde sürükle ve **⌘C** veya **Seçimi kopyala** ile seçtiğin kısmı al. **Metni göster** ile tanınan metni düz yazı olarak da seçebilirsin. **Çizim** moduna döndüğünde işaretlemelerin korunur. Görsele yeni yazı koymak için **Yazı ekle** aracını kullan.
 
-İstediğin yazının üzerinde sürükle. **⌘C** veya **Seçimi kopyala** ile yalnızca seçtiğin kısmı alabilirsin. Canlı Metin seçimi tam kelimeye genişletebilir. Bir kelimenin içinden birkaç karakter seçmek için veya Canlı Metin kullanılamıyorsa **Metin** sekmesini kullan.
+**Çizim** modunda **⌘Z** son düzenlemeyi geri alır, **⇧⌘Z** geri aldığın düzenlemeyi yineler. **Görseli kopyala** düğmesi veya **⌘C** düzenlenmiş görseli panoya kopyalayıp Pano penceresini kapatır.
 
-Metin seçili değilken **Metni kopyala** tüm yazıyı düz metin olarak panoya alır, **⌘C** görseli kopyalar. Satırdaki simge her zaman özgün görseli kopyalar. Tarama hatası durumunda **Tekrar tara** düğmesini kullan.
+**Metin seç** modunda büyüteç düğmeleri, ⌘+ ve ⌘− veya izleme dörtgeninde iki parmakla açma ve kıstırma hareketiyle yakınlaştırmayı ayarla. **Sığdır** veya ⌘0 görselin tamamını gösterir. **Geri** veya Esc ile aynı kayda dönersin.
+
+Seçim yokken **Metni kopyala** tüm yazıyı düz metin olarak panoya alır. Bu durumda **⌘C** genişletilmiş **Metin seç** modunda tüm yazıyı, küçük önizlemede görseli kopyalar. Satırdaki simge her zaman özgün görseli kopyalar. Tarama hatası durumunda **Tekrar tara** düğmesini kullan.
 
 Tanınan metin görselle birlikte yerel geçmişten silinir. Bu arama verisi iCloud dosyasına eklenmez. Eşitlenen görselleri her Mac kendisi tarar. Finder’dan dosya olarak kopyalanan görsellerin içeriği taranmaz.
 

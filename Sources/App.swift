@@ -230,6 +230,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuD
         guard panel.isKeyWindow, panel.attachedSheet == nil else { return event }
         model.activity()
         guard event.type == .keyDown else { return event }
+        if model.imageEditing { return model.handleImageShortcut(event) ? nil : event }
         if model.imageExpanded {
             if event.keyCode == 53 {
                 model.setImageExpanded(false)
@@ -237,6 +238,9 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuD
             }
             if event.modifierFlags.contains(.command) {
                 switch event.charactersIgnoringModifiers {
+                case "c":
+                    if let id = model.selected { model.copyPreviewText(id) }
+                    return nil
                 case "+", "=": model.zoomImage(to:model.imageZoom * 1.25); return nil
                 case "-", "_": model.zoomImage(to:model.imageZoom / 1.25); return nil
                 case "0": model.zoomImage(to:1); return nil

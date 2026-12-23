@@ -251,6 +251,62 @@ struct Checks {
         check(requests == before + 1 && !panel.isVisible && pb.string(forType:.string) == "son bölüm","footer pastes selection then dismisses panel")
         check(model.previewSelection.isEmpty,"dismissal clears preview selection")
     }
+    @MainActor static func checkImageShortcuts(at directory: URL, board: Board) async throws {
+        var clip = Clip(source:"Test")
+        clip.png = screenshot([])
+        let history = try History(at:directory)
+        try history.insert(clip)
+        try history.saveRecognizedText("",for:Row(clip))
+        let model = try Model(directory:directory,board:board)
+        model.show(.history)
+        let panel = FloatingPanel(contentRect:NSRect(x:0,y:0,width:706,height:476),styleMask:.borderless,backing:.buffered,defer:false)
+        panel.install(model)
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        model.onClose = { [weak model,weak panel] in model?.dismiss(); panel?.orderOut(nil) }
+        func shortcut(_ key: String, shift: Bool = false) -> Bool {
+            let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:shift ? [.command,.shift] : .command,
+                                        timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:panel.windowNumber,
+                                        context:nil,characters:key,charactersIgnoringModifiers:key,isARepeat:false,keyCode:key == "c" ? 8 : 6)!
+            return model.handleImageShortcut(event)
+        }
+        model.setImageExpanded(true)
+        try await Task.sleep(for:.milliseconds(150))
+        panel.layoutIfNeeded()
+        guard let surface = findView(ImageDrawingSurface.DrawingView.self,in:panel.contentView!) else { fatalError("Missing drawing surface") }
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x:x * surface.bounds.width,y:y * surface.bounds.height) }
+        for x: CGFloat in [0.2,0.6] {
+            for (type,position) in [(NSEvent.EventType.leftMouseDown,point(x,0.2)),(.leftMouseUp,point(x+0.2,0.8))] {
+                let event = NSEvent.mouseEvent(with:type,location:surface.convert(position,to:nil),modifierFlags:[],
+                                                timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:panel.windowNumber,
+                                                context:nil,eventNumber:1,clickCount:1,pressure:1)!
+                if type == .leftMouseDown { surface.mouseDown(with:event) } else { surface.mouseUp(with:event) }
+            }
+        }
+        check(shortcut("z") && shortcut("z") && shortcut("Z",shift:true),"undo twice and redo once in drawing mode")
+        model.setImageEditing(false)
+        try await Task.sleep(for:.milliseconds(100))
+        check(!shortcut("c") && panel.isVisible,"text mode leaves copy to text selection")
+        model.setImageEditing(true)
+        try await Task.sleep(for:.milliseconds(100))
+        check(shortcut("c") && !panel.isVisible && !model.imageExpanded,"image copy closes the whole panel")
+        guard let png = board.board.data(forType:.png), let rep = NSBitmapImageRep(data:png) else { fatalError("Missing edited PNG") }
+        let first = rep.colorAt(x:250,y:250)!.usingColorSpace(.sRGB)!
+        let second = rep.colorAt(x:750,y:250)!.usingColorSpace(.sRGB)!
+        check(first.redComponent > 0.8 && first.greenComponent < 0.5 && second.greenComponent > 0.9,"copy contains only the restored rectangle")
+
+        model.show(.history)
+        panel.orderFrontRegardless()
+        model.setImageExpanded(true)
+        try await Task.sleep(for:.milliseconds(150))
+        panel.layoutIfNeeded()
+        let previous = board.board.changeCount
+        click(NSPoint(x:panel.frame.width - 80,y:31),in:panel)
+        try await Task.sleep(for:.milliseconds(100))
+        check(board.board.changeCount != previous && board.board.data(forType:.png) != nil &&
+              !panel.isVisible && !model.imageExpanded,"image copy button writes a PNG and closes the whole panel")
+    }
     @MainActor static func main() async throws {
         var checks = 0
         try await Model.waitForVaultFocus(isCurrent:{ true }, focused:{
@@ -345,6 +401,7 @@ struct Checks {
         let pb = NSPasteboard.withUniqueName()
         defer { pb.releaseGlobally() }
         let a = Board(pb), b = Board(pb)
+        try await checkImageShortcuts(at:base.appendingPathComponent("editor"),board:a)
         try checkSpreadsheet(at:base.appendingPathComponent("excel"),board:a)
         try await checkLinks(at:base.appendingPathComponent("links"),board:a)
         try await checkPreviewSelection(at:base.appendingPathComponent("preview"),board:a)
@@ -494,6 +551,21 @@ struct Checks {
             overlay.resetSelection()
             try await Task.sleep(for:.milliseconds(100))
             check(images.previewSelection.isEmpty,"clear Live Text selection")
+            images.setImageExpanded(true)
+            try await Task.sleep(for:.milliseconds(150))
+            check(images.imageEditing && findView(ImageDrawingSurface.DrawingView.self,in:host) != nil,"expand into drawing mode by default")
+            images.setImageEditing(false)
+            try await Task.sleep(for:.milliseconds(150))
+            check(findView(ImageDrawingSurface.DrawingView.self,in:host) == nil && findView(LiveImageView.self,in:host) === live,"text mode exposes the original Live Text overlay")
+            overlay.selectedRanges = [part]
+            try await Task.sleep(for:.milliseconds(100))
+            images.copyPreviewText(legacy.id)
+            check(pb.string(forType:.string) == "toplantısı" && pb.data(forType:.png) == nil,"copy selected text from expanded editor")
+            images.setImageEditing(true)
+            try await Task.sleep(for:.milliseconds(150))
+            check(images.previewSelection.isEmpty && overlay.selectedText.isEmpty,"drawing clears the hidden text selection")
+            images.setImageExpanded(false)
+            try await Task.sleep(for:.milliseconds(150))
             if let picker = findView(NSSegmentedControl.self,in:host) {
                 overlay.selectedRanges = [part]
                 picker.selectedSegment = 1

@@ -70,6 +70,9 @@ struct SelectableImage: NSViewRepresentable {
         ImageScrollView(clip:clip,model:model)
     }
     func updateNSView(_ view: ImageScrollView, context: Context) {
+        if model.imageEditing && view.preview.overlay.hasActiveTextSelection {
+            view.preview.overlay.resetSelection()
+        }
         view.update(expanded:model.imageExpanded,zoom:model.imageZoom)
     }
     static func dismantleNSView(_ view: ImageScrollView, coordinator: ()) {

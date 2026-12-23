@@ -346,12 +346,27 @@ struct Detail: View {
             Text("Metin bulunamadı").font(.caption).foregroundStyle(.secondary)
         }
     }
-    private var zoomBar: some View {
+    private var imageHeader: some View {
         HStack(spacing:10) {
             Button { m.setImageExpanded(false) } label: {
                 Label("Geri",systemImage:"chevron.left")
-            }.help("Geçmişe dön (Esc)")
-            .frame(maxWidth:.infinity,alignment:.leading)
+            }.keyboardShortcut(.cancelAction).help("Geçmişe dön (Esc)")
+            Picker("Görsel modu",selection:Binding(get:{ m.imageEditing },set:{ editing in
+                if editing { showingText = false }
+                m.setImageEditing(editing)
+            })) {
+                Text("Çizim").tag(true)
+                Text("Metin seç").tag(false)
+            }.labelsHidden().pickerStyle(.segmented).frame(width:210)
+            Spacer()
+            if !m.message.isEmpty {
+                Text(m.message).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            }
+            copyText.fixedSize().help("Özgün görseldeki metni kopyala")
+        }.frame(height:32)
+    }
+    private var zoomBar: some View {
+        HStack(spacing:10) {
             Button { m.zoomImage(to:m.imageZoom / 1.25) } label: {
                 Image(systemName:"minus.magnifyingglass")
             }.disabled(m.imageZoom <= 1).help("Uzaklaştır (⌘−)").accessibilityLabel("Uzaklaştır")
@@ -361,20 +376,27 @@ struct Detail: View {
                 Image(systemName:"plus.magnifyingglass")
             }.disabled(m.imageZoom >= Model.maxZoom).help("Yakınlaştır (⌘+)").accessibilityLabel("Yakınlaştır")
             Button("Sığdır") { m.zoomImage(to:1) }.help("Pencereye sığdır (⌘0)")
-            HStack {
-                if !m.message.isEmpty {
-                    Text(m.message).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                }
-                copyText.fixedSize()
-            }.frame(maxWidth:.infinity,alignment:.trailing)
-        }.frame(height:32)
+        }
     }
     var body: some View {
         let destination = clip.browserURL
         let previewText = destination == nil ? (clip.text ?? clip.url) : (clip.url ?? clip.text)
         VStack(spacing:9) {
             if m.imageExpanded {
-                zoomBar
+                imageHeader
+                if !m.imageEditing {
+                    HStack {
+                        Button(showingText ? "Görsele dön" : "Metni göster") {
+                            m.clearPreviewSelection()
+                            showingText.toggle()
+                        }
+                        Text(showingText ? "Metni seçip ⌘C ile kopyala." :
+                             "Özgün görselde yazının üzerinde sürükle ve ⌘C ile kopyala.")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Spacer()
+                        if !showingText { zoomBar }
+                    }
+                }
             } else if let destination {
                 linkBar(destination)
             } else if isImage {
@@ -423,6 +445,14 @@ struct Detail: View {
                 .frame(height:m.imageExpanded ? nil : isImage ? 182 : destination == nil ? 205 : 168)
                 .background(.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:11))
                 .clipShape(RoundedRectangle(cornerRadius:11))
+                .opacity(m.imageEditing ? 0 : 1)
+                .allowsHitTesting(!m.imageEditing)
+                .accessibilityHidden(m.imageEditing)
+                .overlay {
+                    if m.imageExpanded {
+                        ImageEditor(clip:clip,model:m) { m.setImageExpanded(false) }
+                    }
+                }
             if !m.imageExpanded {
                 if !isImage && !m.previewSelection.isEmpty {
                     copyText.controlSize(.small).frame(maxWidth:.infinity,alignment:.trailing)
