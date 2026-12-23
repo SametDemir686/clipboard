@@ -21,6 +21,27 @@ struct EditEntry: View {
     }
 }
 
+private struct ShortcutSettings: View {
+    @ObservedObject var shortcuts: GlobalShortcuts
+    @State private var failed: PanelShortcut?
+
+    var body: some View {
+        ForEach(PanelShortcut.allCases,id:\.self) { action in
+            Picker(action.title,selection:Binding(get:{ shortcuts.choices[action] ?? 0 },set:{ choice in
+                failed = shortcuts.register(action,choice:choice) ? nil : action
+            })) {
+                ForEach(action.labels.indices,id:\.self) { index in
+                    Text(action.labels[index]).tag(index)
+                }
+                if action == .vault { Text("Kapalı").tag(-1) }
+            }.frame(width:240)
+            if shortcuts.unavailable.contains(action) || failed == action {
+                Text("Kısayol kullanılamıyor. Başka bir tane seç.").foregroundStyle(.red)
+            }
+        }
+    }
+}
+
 struct Preferences: View {
     @ObservedObject var m: Model
     @State private var folder: URL?
@@ -41,14 +62,7 @@ struct Preferences: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
                     LoginItemSetting()
-                    Picker("Panel kısayolu",selection:Binding(get:{m.shortcut},set:{ new in
-                        if m.onShortcut(new) { m.shortcut = new; UserDefaults.standard.set(new,forKey:"shortcut"); error = "" }
-                        else { error = "Kısayol kullanılıyor. Başka bir tane seç." }
-                    })) {
-                        Text("⌘ ⇧ V").tag(0)
-                        Text("⌘ ⌥ V").tag(1)
-                        Text("⌃ ⌥ V").tag(2)
-                    }.frame(width:240)
+                    ShortcutSettings(shortcuts:m.shortcuts)
                     Text("Hariç tutulan uygulamalar").font(.headline)
                     TextField("Virgülle ayrılmış uygulama kimlikleri",text:$m.excluded)
                         .onChange(of:m.excluded) { _,value in UserDefaults.standard.set(value,forKey:"excluded") }

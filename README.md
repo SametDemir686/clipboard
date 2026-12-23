@@ -40,6 +40,7 @@ Panelde turuncu izin uyarısı varsa tıkla. Sistem Ayarları → Gizlilik ve G�
 - İlk açılışta kaydı başlat. Menü çubuğundaki pano simgesiyle kaydı duraklat, sürdür veya uygulamadan çık.
 - Ayarlar’daki **Oturum açıldığında Pano’yu başlat** anahtarı bu Mac’teki kullanıcı hesabının giriş öğesini yönetir. Açıkken Pano sonraki oturumda menü çubuğunda başlar. Uygulamadan çıkmak bu tercihi değiştirmez.
 - ⌘⇧V paneli açar. Ayarlardan ⌘⌥V veya ⌃⌥V de seçebilirsin. Aramak için yaz, ↑ ve ↓ ile seçim yap, Esc ile kapat.
+- ⌘⇧K kasayı açar ve kilitliyse Touch ID veya Mac parolasıyla doğrulamayı başlatır. Ayarlar’daki **Kasa kısayolu** ile ⌘⌥K veya ⌃⌥K seçebilir ya da kısayolu kapatabilirsin.
 - Önizlemede metin seçip Enter’a bas veya **Seçimi yapıştır** düğmesine tıkla. Panel kapanır ve seçtiğin bölüm önceki uygulamaya düz metin olarak yapıştırılır. Metin seçili değilse Enter kaydın tamamını yapıştırır. Satıra çift tıklamak her zaman o kaydın tamamını yapıştırır.
 - macOS Erişilebilirlik izni yoksa ilk otomatik yapıştırma denemesinde izin istenir. İzin verene kadar hedefte ⌘V kullan.
 - Sağdaki önizlemede metnin veya bağlantının istediğin bölümünü sürükleyerek seç. **Seçimi kopyala** ya da ⌘C ile yalnızca o bölümü düz metin olarak kopyala. Seçim yoksa ⌘C kaydın tamamını kopyalar.

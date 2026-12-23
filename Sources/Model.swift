@@ -39,7 +39,7 @@ final class Model: ObservableObject {
     @Published var excluded = UserDefaults.standard.string(forKey:"excluded") ?? "com.apple.Passwords, com.agilebits.onepassword7, com.1password.1password"
     @Published var syncStatus = "Bu Mac’te"
     @Published var folder: URL? = UserDefaults.standard.url(forKey:"drive")
-    @Published var shortcut = UserDefaults.standard.integer(forKey:"shortcut")
+    let shortcuts = GlobalShortcuts()
     @Published var denied = false
     @Published var pasteAllowed = false
     @Published var focusID = UUID()
@@ -52,7 +52,6 @@ final class Model: ObservableObject {
     let history: History
     let directory: URL
     var onPaste: () -> Void = {}
-    var onShortcut: (Int) -> Bool = { _ in false }
     var onClose: () -> Void = {}
     var openURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     var ready: Bool { UserDefaults.standard.bool(forKey:"consent") }
@@ -324,6 +323,13 @@ final class Model: ObservableObject {
         }
         throw Problem("Pano yeniden odaklanamadı. Panele tıklayıp tekrar dene.")
     }
+    func openVaultFromShortcut(present: () -> Void) {
+        // Don't discard an open draft or start a second authentication prompt.
+        guard auth == nil, page != .edit, !imageExpanded else { return }
+        if page != .vault { show(.vault) }
+        present()
+        unlock()
+    }
     func unlock() {
         guard page == .vault, vault == nil, auth == nil else { return }
         vaultError = nil
@@ -332,6 +338,7 @@ final class Model: ObservableObject {
         ctx.localizedReason = "Pano’daki yerel şifre kasasını aç."
         Task {
             defer { if auth === ctx { auth = nil }; ctx.invalidate() }
+            guard auth === ctx, page == .vault else { return }
             do {
                 guard try await ctx.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:ctx.localizedReason) else {
                     throw Problem("Mac kimlik doğrulaması tamamlanamadı.")

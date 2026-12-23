@@ -8,7 +8,6 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuD
     private var panel: FloatingPanel!
     private var model: Model!
     private var target: NSRunningApplication?
-    private var hotKey: EventHotKeyRef?
     private var monitor: Any?
     private var polling: Timer?
     private var promptedForPaste = false
@@ -21,7 +20,6 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuD
         catch { NSAlert(error:error).runModal(); NSApp.terminate(nil); return }
         model.onClose = { [weak self] in self?.close() }
         model.onPaste = { [weak self] in self?.paste() }
-        model.onShortcut = { [weak self] in self?.register($0) ?? false }
         setupMenu()
         panel = FloatingPanel(contentRect:NSRect(x:0,y:0,width:706,height:476),styleMask:[.borderless],backing:.buffered,defer:false)
         panel.level = .floating
@@ -48,11 +46,12 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuD
         }
 
         var spec = EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(),{ _,_,_ in
-            DispatchQueue.main.async { (NSApp.delegate as? Delegate)?.toggle() }
+        InstallEventHandler(GetApplicationEventTarget(),{ _,event,_ in
+            guard let action = PanelShortcut.action(for:event) else { return OSStatus(eventNotHandledErr) }
+            DispatchQueue.main.async { (NSApp.delegate as? Delegate)?.handleShortcut(action) }
             return noErr
         },1,&spec,nil,nil)
-        let registered = register(model.shortcut)
+        model.shortcuts.registerAll()
         monitor = NSEvent.addLocalMonitorForEvents(matching:[.keyDown,.leftMouseDown,.scrollWheel]) { [weak self] event in
             guard let self else { return event }
             return self.key(event)
@@ -65,7 +64,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuD
         polling = Timer.scheduledTimer(timeInterval:0.45,target:self,selector:#selector(poll),userInfo:nil,repeats:true)
         Timer.scheduledTimer(timeInterval:12,target:self,selector:#selector(sync),userInfo:nil,repeats:true)
         if !model.ready { show(.welcome) }
-        else if !registered { show(.preferences) }
+        else if !model.shortcuts.unavailable.isEmpty { show(.preferences) }
         if CommandLine.arguments.contains("--request-paste-access") {
             requestPasteAccess()
         }
@@ -94,23 +93,14 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuD
         item("Pano’yu aç",#selector(openPanel))
         if model.ready {
             if model.denied { menu.addItem(withTitle:"Pano erişimi kapalı",action:nil,keyEquivalent:"") }
-            if hotKey == nil { menu.addItem(withTitle:"Kısayol kullanılamıyor",action:nil,keyEquivalent:"") }
+            for action in model.shortcuts.unavailable {
+                menu.addItem(withTitle:action.title + " kullanılamıyor",action:nil,keyEquivalent:"")
+            }
             item(model.paused ? "Kaydı sürdür" : "Kaydı duraklat",#selector(pause))
             item("Ayarlar…",#selector(settings))
         }
         menu.addItem(.separator())
         item("Pano’dan çık",#selector(quit))
-    }
-    private func register(_ choice: Int) -> Bool {
-        let modifiers = [cmdKey | shiftKey,cmdKey | optionKey,controlKey | optionKey]
-        guard modifiers.indices.contains(choice) else { return false }
-        if choice == model.shortcut && hotKey != nil { return true }
-        var token: EventHotKeyRef?
-        let id = EventHotKeyID(signature:0x50414e4f,id:1)
-        guard RegisterEventHotKey(UInt32(kVK_ANSI_V),UInt32(modifiers[choice]),id,GetApplicationEventTarget(),0,&token) == noErr else { return false }
-        if let hotKey { UnregisterEventHotKey(hotKey) }
-        hotKey = token
-        return true
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
         openPanel()
@@ -126,17 +116,26 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuD
     }
     @objc func openPanel() { show(.history) }
     @objc func secure() { model.board.expire(); close() }
-    func toggle() {
+    private func handleShortcut(_ action: PanelShortcut) {
         guard panel.attachedSheet == nil else { return }
-        if panel.isVisible { close() } else { openPanel() }
+        switch action {
+        case .history:
+            if panel.isVisible { close() } else { openPanel() }
+        case .vault:
+            guard model.ready else { show(.welcome); return }
+            model.openVaultFromShortcut { if !self.panel.isVisible { self.presentPanel() } }
+        }
     }
     func show(_ page: Model.Page) {
+        model.show(model.ready ? page : .welcome)
+        presentPanel()
+    }
+    private func presentPanel() {
         model.checkPasteAccess()
         target = nil
         if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             target = app
         }
-        model.show(model.ready ? page : .welcome)
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let frame = screen?.visibleFrame {
             panel.setFrameOrigin(NSPoint(x:frame.midX-panel.frame.width/2,y:frame.midY-panel.frame.height/2))

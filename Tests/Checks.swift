@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CryptoKit
 import SwiftUI
 import VisionKit
@@ -251,6 +252,38 @@ struct Checks {
         check(requests == before + 1 && !panel.isVisible && pb.string(forType:.string) == "son bölüm","footer pastes selection then dismisses panel")
         check(model.previewSelection.isEmpty,"dismissal clears preview selection")
     }
+    @MainActor static func checkVaultShortcut(at directory: URL, board: Board) throws {
+        var event: EventRef?
+        guard CreateEvent(nil,OSType(kEventClassKeyboard),UInt32(kEventHotKeyPressed),0,0,&event) == noErr,
+              let event else { fatalError("Cannot create shortcut event") }
+        defer { ReleaseEvent(event) }
+        func route(_ hotKey: EventHotKeyID) -> PanelShortcut? {
+            var id = hotKey
+            guard SetEventParameter(event,EventParamName(kEventParamDirectObject),EventParamType(typeEventHotKeyID),
+                                    MemoryLayout<EventHotKeyID>.size,&id) == noErr else { fatalError("Cannot set shortcut ID") }
+            return PanelShortcut.action(for:event)
+        }
+        check(route(PanelShortcut.history.hotKeyID) == .history && route(PanelShortcut.vault.hotKeyID) == .vault &&
+              route(EventHotKeyID(signature:0,id:2)) == nil,"route panel and vault hotkeys independently")
+
+        let model = try Model(directory:directory,board:board)
+        model.show(.history)
+        var presentations = 0
+        model.openVaultFromShortcut {
+            check(model.page == .vault && model.auth == nil,"present the locked vault before authentication")
+            presentations += 1
+        }
+        let request = model.auth
+        model.openVaultFromShortcut { presentations += 1 }
+        check(request != nil && model.auth === request && presentations == 1,"vault shortcut starts one authentication without another click")
+        // Cancel synchronously, before the queued task can bring up real system UI.
+        model.dismiss()
+        check(model.auth == nil && model.vault == nil,"dismissal cancels the pending shortcut request")
+        model.show(.edit)
+        model.draft.title = "Draft"
+        model.openVaultFromShortcut { presentations += 1 }
+        check(model.page == .edit && model.draft.title == "Draft" && presentations == 1,"vault shortcut preserves a draft")
+    }
     @MainActor static func checkImageShortcuts(at directory: URL, board: Board) async throws {
         var clip = Clip(source:"Test")
         clip.png = screenshot([])
@@ -401,6 +434,7 @@ struct Checks {
         let pb = NSPasteboard.withUniqueName()
         defer { pb.releaseGlobally() }
         let a = Board(pb), b = Board(pb)
+        try checkVaultShortcut(at:base.appendingPathComponent("vault-shortcut"),board:a)
         try await checkImageShortcuts(at:base.appendingPathComponent("editor"),board:a)
         try checkSpreadsheet(at:base.appendingPathComponent("excel"),board:a)
         try await checkLinks(at:base.appendingPathComponent("links"),board:a)
