@@ -10,6 +10,9 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuD
     private var target: NSRunningApplication?
     private var monitor: Any?
     private var polling: Timer?
+    private var capture: RegionCapture?
+    private var textScan: Task<Void,Never>?
+    private var notice: NSPanel?
     private var promptedForPaste = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -115,30 +118,117 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuD
         status.button?.image = NSImage(systemSymbolName:model.paused ? "pause.circle" : "list.clipboard",accessibilityDescription:"Pano")
     }
     @objc func openPanel() { show(.history) }
-    @objc func secure() { model.board.expire(); close() }
+    @objc func secure() {
+        textScan?.cancel()
+        notice?.orderOut(nil)
+        capture?.cancel()
+        capture = nil
+        model.board.expire()
+        close()
+    }
     private func handleShortcut(_ action: PanelShortcut) {
-        guard panel.attachedSheet == nil else { return }
+        guard panel.attachedSheet == nil, capture == nil else { return }
         switch action {
         case .history:
             if panel.isVisible { close() } else { openPanel() }
         case .vault:
             guard model.ready else { show(.welcome); return }
             model.openVaultFromShortcut { if !self.panel.isVisible { self.presentPanel() } }
+        case .imageEditor:
+            guard model.ready else { show(.welcome); return }
+            if !panel.isVisible {
+                // Check the clipboard before activation changes the source app.
+                model.poll()
+                openPanel()
+            }
+            model.openImageFromShortcut()
+        case .screenshot, .screenText:
+            guard model.ready else { show(.welcome); return }
+            captureRegion(copyText:action == .screenText)
         }
     }
+    private func captureRegion(copyText: Bool) {
+        guard model.auth == nil, model.page != .edit else { return }
+        textScan?.cancel()
+        notice?.orderOut(nil)
+        let request = RegionCapture()
+        capture = request
+        let wasVisible = panel.isVisible
+        if wasVisible {
+            model.lock()
+            panel.orderOut(nil)
+        }
+        do {
+            try request.start { [weak self,weak request] result in
+                guard let self, let request, self.capture === request else { return }
+                self.capture = nil
+                switch result {
+                case .success(let region?) where copyText:
+                    if wasVisible { self.activatePanel() }
+                    self.copyScreenText(region.png)
+                case .success(let region?):
+                    self.model.show(.history)
+                    self.presentPanel(screenshot:region)
+                case .success(nil):
+                    if wasVisible { self.activatePanel() }
+                case .failure:
+                    self.openPanel()
+                    self.model.tell("Ekran görüntüsü okunamadı.")
+                }
+            }
+        } catch {
+            capture = nil
+            openPanel()
+            model.tell("Ekran görüntüsü alınamadı.")
+        }
+    }
+    private func copyScreenText(_ png: Data) {
+        textScan = Task {
+            do {
+                let copied = try await model.copyScreenText(png)
+                showNotice(copied ? "Metin kopyalandı" : "Seçilen alanda metin bulunamadı")
+            } catch {
+                guard !Task.isCancelled else { return }
+                showNotice((error as? Problem)?.localizedDescription ?? "Metin okunamadı")
+            }
+        }
+    }
+    private func showNotice(_ message: String) {
+        if panel.isVisible { model.tell(message); return }
+        guard let screen = NSScreen.screens.first(where:{ $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
+        let label = NSHostingView(rootView:Text(message).font(.headline).padding()
+            .background(.regularMaterial,in:RoundedRectangle(cornerRadius:12)))
+        let frame = screen.visibleFrame
+        let size = label.fittingSize
+        let rect = NSRect(x:frame.midX-size.width/2,y:frame.minY+48,width:size.width,height:size.height)
+        let banner = NSPanel(contentRect:rect,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+        banner.isOpaque = false
+        banner.backgroundColor = .clear
+        banner.ignoresMouseEvents = true
+        banner.hidesOnDeactivate = false
+        banner.level = .floating
+        banner.collectionBehavior = [.moveToActiveSpace,.fullScreenAuxiliary]
+        banner.contentView = label
+        notice = banner
+        banner.orderFrontRegardless()
+        DispatchQueue.main.asyncAfter(deadline:.now()+1.5) { [weak banner] in banner?.orderOut(nil) }
+    }
     func show(_ page: Model.Page) {
+        guard capture == nil else { return }
         model.show(model.ready ? page : .welcome)
         presentPanel()
     }
-    private func presentPanel() {
+    private func presentPanel(screenshot: CapturedRegion? = nil) {
         model.checkPasteAccess()
         target = nil
         if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             target = app
         }
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let anchor = screenshot.map { CGPoint(x:$0.bounds.midX,y:$0.bounds.midY) } ?? NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(anchor) } ?? NSScreen.main
         if let frame = screen?.visibleFrame {
             panel.setFrameOrigin(NSPoint(x:frame.midX-panel.frame.width/2,y:frame.midY-panel.frame.height/2))
+            if let screenshot { model.openScreenshot(screenshot,visibleFrame:frame) }
         }
         activatePanel()
     }
@@ -152,7 +242,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuD
         if NSApp.isActive { NSApp.hide(nil) }
     }
     func windowDidResignKey(_ notification: Notification) {
-        guard panel.attachedSheet == nil, model.auth == nil, panel.isVisible else { return }
+        guard capture == nil, panel.attachedSheet == nil, model.auth == nil, panel.isVisible else { return }
         model.dismiss()
         panel.orderOut(nil)
     }
@@ -160,6 +250,9 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuD
         if model.auth == nil { model.lock() }
     }
     func applicationWillTerminate(_ notification: Notification) {
+        textScan?.cancel()
+        notice?.orderOut(nil)
+        capture?.cancel()
         model?.board.expire()
         model?.lock()
     }

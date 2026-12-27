@@ -40,12 +40,15 @@ Panelde turuncu izin uyarısı varsa tıkla. Sistem Ayarları → Gizlilik ve G�
 - İlk açılışta kaydı başlat. Menü çubuğundaki pano simgesiyle kaydı duraklat, sürdür veya uygulamadan çık.
 - Ayarlar’daki **Oturum açıldığında Pano’yu başlat** anahtarı bu Mac’teki kullanıcı hesabının giriş öğesini yönetir. Açıkken Pano sonraki oturumda menü çubuğunda başlar. Uygulamadan çıkmak bu tercihi değiştirmez.
 - ⌘⇧V paneli açar. Ayarlardan ⌘⌥V veya ⌃⌥V de seçebilirsin. Aramak için yaz, ↑ ve ↓ ile seçim yap, Esc ile kapat.
-- ⌘⇧K kasayı açar ve kilitliyse Touch ID veya Mac parolasıyla doğrulamayı başlatır. Ayarlar’daki **Kasa kısayolu** ile ⌘⌥K veya ⌃⌥K seçebilir ya da kısayolu kapatabilirsin.
+- ⌘⇧G seçili görseli doğrudan **Çizim** modunda açar. Panel kapalıysa veya seçili kayıt görsel değilse geçmişteki en yeni görseli açar. Ayarlar’daki **Görsel düzenleme kısayolu** ile ⌘⌥G veya ⌃⌥G seçebilir ya da kısayolu kapatabilirsin.
+- ⌥⇧G ile ekranda istediğin alanı sürükleyerek seç. Fareyi bıraktığında görüntü seçtiğin yerde **Çizim** modunda açılır. Panel, araçlar ekrana sığacak şekilde boyutunu ve konumunu ayarlar. Seçimi Esc ile iptal edebilirsin. Görüntü, kopyalayana veya kaydedene kadar geçicidir. Kısayolu Ayarlar’daki **Ekran görüntüsü kısayolu** bölümünden kapatabilirsin.
+- ⌥⇧T ile bir alan seç. Pano, görüntüdeki metni cihazda okuyup doğrudan panoya kopyalar. ⌘V ile yapıştırabilirsin. Esc ile iptal edersen veya metin bulunamazsa pano değişmez. Ayarlar’da **Ekrandan metin kopyala** için ⌃⌥T seçebilir ya da kısayolu kapatabilirsin.
+- ⌥⇧K varsayılan olarak kasayı açar ve kilitliyse Touch ID veya Mac parolasıyla doğrulamayı başlatır. Ayarlar’daki **Kasa kısayolu** ile ⌘⇧K, ⌘⌥K veya ⌃⌥K seçebilir ya da kısayolu kapatabilirsin.
 - Önizlemede metin seçip Enter’a bas veya **Seçimi yapıştır** düğmesine tıkla. Panel kapanır ve seçtiğin bölüm önceki uygulamaya düz metin olarak yapıştırılır. Metin seçili değilse Enter kaydın tamamını yapıştırır. Satıra çift tıklamak her zaman o kaydın tamamını yapıştırır.
 - macOS Erişilebilirlik izni yoksa ilk otomatik yapıştırma denemesinde izin istenir. İzin verene kadar hedefte ⌘V kullan.
 - Sağdaki önizlemede metnin veya bağlantının istediğin bölümünü sürükleyerek seç. **Seçimi kopyala** ya da ⌘C ile yalnızca o bölümü düz metin olarak kopyala. Seçim yoksa ⌘C kaydın tamamını kopyalar.
 - Bağlantı satırında kopyalama simgesinin solundaki **↗** ile o adresi doğrudan açabilirsin. Seçili bağlantıyı açmak için sağ paneldeki **Tarayıcıda aç** düğmesini veya ⌘O kısayolunu da kullanabilirsin. Adres açıldığında panel kapanır, pano içeriği korunur.
-- Kaydın sağındaki simge, önizlemedeki seçimi değiştirmeden kaydın tamamını özgün biçimleriyle kopyalar. Panel açık kalır. Kasa şifreleri otomatik yapıştırılmaz.
+- Kaydın sağındaki simge, önizlemedeki seçimi değiştirmeden kaydın tamamını özgün biçimleriyle kopyalar. Panel açık kalır. Kasadaki girişe çift tıklamak şifreyi önceki uygulamaya yapıştırır.
 - Sağ tıkla tek kaydı sil. Ayarlardan geçmişi temizle veya uygulamaları hariç tut. Eşitleme açıkken silme işlemleri ortak geçmişe de yansır.
 - Pano erişimi engellenirse Sistem Ayarları’nda uygulamanın diğer uygulamalardan yapıştırma iznini kontrol et. Sürekli kayıt için izin verilmeli.
 
@@ -57,7 +60,7 @@ Excel’den kopyaladığın hücrelerin hem metni hem de görseli varsa Pano **M
 
 **Görsel** sekmesinde çapraz ok simgesine tıklayarak önizlemeyi büyüt. **Metin seç** ile özgün görselde istediğin yazının üzerinde sürükle ve **⌘C** veya **Seçimi kopyala** ile seçtiğin kısmı al. **Metni göster** ile tanınan metni düz yazı olarak da seçebilirsin. **Çizim** moduna döndüğünde işaretlemelerin korunur. Görsele yeni yazı koymak için **Yazı ekle** aracını kullan.
 
-**Çizim** modunda **⌘Z** son düzenlemeyi geri alır, **⇧⌘Z** geri aldığın düzenlemeyi yineler. **Görseli kopyala** düğmesi veya **⌘C** düzenlenmiş görseli panoya kopyalayıp Pano penceresini kapatır.
+**Çizim** modunda **⌘Z** son düzenlemeyi geri alır, **⇧⌘Z** geri aldığın düzenlemeyi yineler. **⌘C**, **Enter** veya **Görseli kopyala** ile görselin son hâli hem sistem panosuna kopyalanır hem de Pano geçmişine kaydedilir. Ardından pencere kapanır. Arka planda kayıt duraklatılmışken de bu işlem çalışır. **Geçmişe kaydet** ise sistem panosunu değiştirmeden düzenlemeyi kaydeder.
 
 **Metin seç** modunda büyüteç düğmeleri, ⌘+ ve ⌘− veya izleme dörtgeninde iki parmakla açma ve kıstırma hareketiyle yakınlaştırmayı ayarla. **Sığdır** veya ⌘0 görselin tamamını gösterir. **Geri** veya Esc ile aynı kayda dönersin.
 

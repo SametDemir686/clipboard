@@ -31,7 +31,7 @@ Aşağıdaki kısayollar, süreler, teknik tercihler ve ayrıntılı davranışl
 ## Kayıt kuralları
 
 - Tek bir kopyalama işleminin farklı biçimleri tek kayıtta tutulur. Örneğin kalın yazı hem RTF hem düz metin sunuyorsa hedef uygulama uygun biçimi kullanabilir.
-- Aynı içerik aynı biçimlerle tekrar kopyalanırsa mevcut kayıt en üste taşınır. Uygulamanın kendi pano yazımları yeni kayıt oluşturmaz.
+- Aynı içerik aynı biçimlerle tekrar kopyalanırsa mevcut kayıt en üste taşınır. Arka plan takibi uygulamanın kendi pano yazımlarını atlar. Çizim modunda `⌘C`, `Enter` ve **Görseli kopyala** aynı PNG’yi sistem panosuna ve geçmişe yazar, ardından paneli kapatır.
 - Finder’da birlikte kopyalanan dosyalar tek kayıt sayılır. Erişilemeyen dosya açıkça gösterilir. Geçmişten silme işlemi özgün dosyaya dokunmaz.
 - Her Mac’te yerel dosyalar dahil en fazla 100 kayıt tutulur. 101. farklı kayıt eklendiğinde en eski kayıt kaldırılır. Kasa ayrı tutulur ve bu sınıra dahil edilmez.
 - Uzak bir kayıt geldiğinde yalnızca geçmiş güncellenir. Sistem panosu ancak kullanıcı bir kayıt seçtiğinde değişir.
@@ -45,10 +45,10 @@ Aşağıdaki kısayollar, süreler, teknik tercihler ve ayrıntılı davranışl
 
 ## Yerel şifre kasası
 
-1. Paneldeki **Kasa** düğmesi macOS kimlik doğrulamasını açar. Touch ID kullanılamıyorsa kullanıcı Mac parolasını sistem penceresine girer. Doğrulama iptal edilirse kasa kilitli kalır.
+1. Paneldeki **Kasa** düğmesi veya varsayılan `⌥⇧K` kısayolu kilitli kasa için macOS kimlik doğrulamasını açar. Kullanıcı ayarlardan kısayolu değiştirebilir veya kapatabilir. Touch ID kullanılamıyorsa kullanıcı Mac parolasını sistem penceresine girer. Doğrulama iptal edilirse kasa kilitli kalır.
 2. Kullanıcı **Yeni giriş** ile başlık, kullanıcı adı ve şifre ekler. Şifre alanı maskelidir. Yalnızca açıkça kaydedilen girişler kasaya alınır. Kasa, normal pano geçmişini taramaz.
 3. Kullanıcı kilidi açtıktan sonra başlık veya kullanıcı adıyla arar, girişleri düzenler ya da onayla siler. Kasa içeriği genel aramada, bildirimlerde, önizlemelerde, geçmiş veritabanında ve iCloud Drive klasöründe yer almaz.
-4. Kilidi açılmış kasada her girişin sağındaki **Şifreyi kopyala** simgesi şifreyi yalnızca bu Mac’in panosuna geçici olarak yazar. Kullanıcı hedef alanı seçip `⌘V` ile yapıştırır. Kasa şifreyi önceki uygulamaya otomatik göndermez.
+4. Kilidi açılmış kasada her girişin sağındaki **Şifreyi kopyala** simgesi şifreyi yalnızca bu Mac’in panosuna geçici olarak yazar. Kullanıcı hedef alanı seçip `⌘V` ile yapıştırır. Girişe çift tıklamak şifreyi önceki uygulamaya otomatik yapıştırır.
 5. Uygulama 15 saniye sonra, ekran kilitlendiğinde veya normal çıkışta yalnızca kendi yazdığı şifre hâlâ panodaysa panoyu temizler. Arada kopyalanmış yeni içeriğe dokunmaz.
 6. Panel kapandığında, odak kaybolduğunda, ekran kilitlendiğinde veya 60 saniye işlem yapılmadığında kasa kilitlenir. Geçmişi temizlemek kasayı etkilemez.
 
@@ -86,6 +86,14 @@ Kasa için ilk teknik deneme, ücretsiz imzalanmış uygulamada Anahtar Zinciri 
 | Test şifresini kopyala ve 15 saniye bekle | Pano temizlenir. Geçmişte, günlüklerde ve eşitleme verisinde kasa kaydı bulunmaz. |
 | Şifreyi kopyaladıktan sonra normal metin kopyala | Zamanlayıcı yeni metni silmez. |
 | Geçmişi temizle ve uygulamayı yeniden aç | Kasa girişleri ve özgün dosyalar korunur. |
+
+## Ekran görüntüsü alma
+
+`⌥⇧G` Pano panelini gizler ve macOS alan seçimini başlatır. Kullanıcı sürüklemeyi bitirdiğinde seçilen alan doğrudan **Çizim** modunda açılır. Seçim sırasında `Esc` işlemi iptal eder. Görüntü, kullanıcı kopyalayana veya geçmişe kaydedene kadar geçicidir. Bu kısayol, geçmişteki görseli düzenleyen `⌘⇧G` kısayolundan bağımsızdır.
+
+`⌥⇧T` ile seçilen alandaki metin cihazda tanınır ve düzenleyici açılmadan düz metin olarak panoya kopyalanır. Pano geçmişine kayıt eklenmez. Seçim iptal edilirse, metin bulunamazsa veya okuma sırasında kullanıcı başka bir şey kopyalarsa pano korunur.
+
+Çizim alanı mümkün olduğunca seçimin ekrandaki konumunu ve boyutunu korur. Panel, küçük seçimlerde araçlara yer açar ve ekran kenarlarında görünür alana kayar. Büyük seçimlerde panelin genişliği ve yüksekliği kullanılabilir ekran boyutlarının %90’ını aşmaz. Önizleme orantılı küçülür ve çıktı özgün piksel çözünürlüğünü korur.
 
 ## Görsellerde metin tanıma
 

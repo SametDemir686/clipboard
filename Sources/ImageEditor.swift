@@ -247,23 +247,37 @@ struct ImageEditor: View {
             undo.append(state)
             state = next
         case .copyAndClose:
-            perform(save:false)
+            perform(saveOnly:false)
         }
     }
-    private func perform(save: Bool) {
+    private func perform(saveOnly: Bool) {
         do {
             var edited = Clip(source:"Pano")
-            edited.png = try output()
-            if save {
+            if !saveOnly && state.marks.isEmpty && state.crop == nil {
+                // Preserve the exact PNG so copying an unchanged image deduplicates.
+                edited.png = clip.png
+            } else {
+                edited.png = try output()
+            }
+            if saveOnly {
                 guard edited.png != clip.png else { throw Problem("Kaydetmeden önce görseli düzenle.") }
+            } else {
+                try model.board.put(edited)
+            }
+            // Board skips its own writes, so record the same output explicitly.
+            do {
                 try model.history.insert(edited)
                 try model.reload()
+            } catch {
+                if saveOnly { throw error }
+                throw Problem("Görsel kopyalandı ancak geçmişe kaydedilemedi.")
+            }
+            if saveOnly {
                 model.query = ""
                 model.selected = edited.id
                 model.tell("Görsel geçmişe kaydedildi")
                 close()
             } else {
-                try model.board.put(edited)
                 model.onClose()
             }
         } catch { self.error = error.localizedDescription }
@@ -273,7 +287,7 @@ struct ImageEditor: View {
         if model.imageEditing { editor.onReceive(model.imageCommands,perform:handle) }
     }
     private var editor: some View {
-        VStack(spacing:12) {
+        VStack(spacing:CaptureLayout.gap) {
             HStack {
                 Picker("Araç",selection:$tool) {
                     ForEach(ImageTool.allCases,id:\.self) { Text($0.rawValue).tag($0) }
@@ -282,7 +296,7 @@ struct ImageEditor: View {
                 Spacer()
                 Button("Geri al") { handle(.undo) }.disabled(undo.isEmpty).help("Geri al (⌘Z)")
                 Button("Yinele") { handle(.redo) }.disabled(redo.isEmpty).help("Yinele (⇧⌘Z)")
-            }
+            }.frame(height:CaptureLayout.toolbar)
             HStack(spacing:12) {
                 ImagePalette(color:$color).disabled(tool == .crop || tool == .cover)
                 Picker("Çizgi kalınlığı",selection:$lineWidth) {
@@ -290,13 +304,17 @@ struct ImageEditor: View {
                 }.labelsHidden().pickerStyle(.segmented).frame(width:180)
                     .disabled(tool != .arrow && tool != .rectangle)
                 Spacer()
-            }
+            }.frame(height:CaptureLayout.toolbar)
             Text(tool == .text ? "Metni yaz ve görselde yerleştirmek istediğin noktaya tıkla." :
                  tool == .crop ? "Korunacak alanı sürükleyerek seç." : "Görselin üzerinde sürükleyerek çiz.")
                 .font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
+                .frame(height:CaptureLayout.hint)
             if let original {
                 GeometryReader { geometry in
-                    let ratio = min(geometry.size.width / CGFloat(original.width),geometry.size.height / CGFloat(original.height))
+                    let layout = model.captureLayout
+                    let available = layout?.imageSize ?? geometry.size
+                    let ratio = min(min(available.width,geometry.size.width) / CGFloat(original.width),
+                                    min(available.height,geometry.size.height) / CGFloat(original.height))
                     let size = CGSize(width:CGFloat(original.width)*ratio,height:CGFloat(original.height)*ratio)
                     let image = NSImage(cgImage:original,size:NSSize(width:original.width,height:original.height))
                     ZStack(alignment:.topLeading) {
@@ -313,16 +331,16 @@ struct ImageEditor: View {
                             start = nil; end = nil
                         })
                     }.frame(width:size.width,height:size.height)
-                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .position(layout?.imageCenter ?? CGPoint(x:geometry.size.width/2,y:geometry.size.height/2))
                 }.background(.black.opacity(0.08))
             } else { Text("Görsel okunamadı.").frame(maxWidth:.infinity,maxHeight:.infinity) }
             HStack {
                 if let error { Text(error).foregroundStyle(.red).font(.caption) }
                 Spacer()
-                Button("Geçmişe kaydet") { perform(save:true) }.disabled(original == nil)
+                Button("Geçmişe kaydet") { perform(saveOnly:true) }.disabled(original == nil)
                 Button("Görseli kopyala") { handle(.copyAndClose) }.keyboardShortcut(.defaultAction).disabled(original == nil)
-                    .help("Görseli kopyala ve Pano’yu kapat (⌘C)")
-            }
+                    .help("Görseli kopyala, geçmişe kaydet ve Pano’yu kapat (⌘C veya Enter)")
+            }.frame(height:CaptureLayout.toolbar)
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
     }
 }

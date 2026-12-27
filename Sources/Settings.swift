@@ -27,14 +27,14 @@ private struct ShortcutSettings: View {
 
     var body: some View {
         ForEach(PanelShortcut.allCases,id:\.self) { action in
-            Picker(action.title,selection:Binding(get:{ shortcuts.choices[action] ?? 0 },set:{ choice in
+            Picker(action.title,selection:Binding(get:{ shortcuts.choices[action] ?? action.defaultChoice },set:{ choice in
                 failed = shortcuts.register(action,choice:choice) ? nil : action
             })) {
-                ForEach(action.labels.indices,id:\.self) { index in
-                    Text(action.labels[index]).tag(index)
+                ForEach(action.options.indices,id:\.self) { index in
+                    Text(action.options[index].label).tag(index)
                 }
-                if action == .vault { Text("Kapalı").tag(-1) }
-            }.frame(width:240)
+                if action.canDisable { Text("Kapalı").tag(-1) }
+            }.frame(width:310)
             if shortcuts.unavailable.contains(action) || failed == action {
                 Text("Kısayol kullanılamıyor. Başka bir tane seç.").foregroundStyle(.red)
             }

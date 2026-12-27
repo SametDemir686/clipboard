@@ -1,5 +1,36 @@
 import SwiftUI
 
+struct CaptureLayout {
+    // Mirror Detail's padding/header and the three toolbar rows above the canvas.
+    static let padding: CGFloat = 19, header: CGFloat = 32, headerGap: CGFloat = 9
+    static let toolbar: CGFloat = 26, hint: CGFloat = 16, gap: CGFloat = 12
+    static let top = padding + header + headerGap + 2 * toolbar + hint + 3 * gap
+    static let bottom = padding + toolbar + gap
+    let frame: CGRect
+    let imageSize: CGSize
+    let imageCenter: CGPoint
+
+    init(selection: CGRect, visible: CGRect) {
+        let limit = CGSize(width:floor(visible.width * 0.9),height:floor(visible.height * 0.9))
+        let scale = min(1,max(1,limit.width - 2 * Self.padding) / selection.width,
+                          max(1,limit.height - Self.top - Self.bottom) / selection.height)
+        imageSize = CGSize(width:selection.width * scale,height:selection.height * scale)
+        let width = min(limit.width,max(706,ceil(imageSize.width) + 2 * Self.padding))
+        let height = min(limit.height,max(96,ceil(imageSize.height)) + Self.top + Self.bottom)
+        let x = floor(selection.midX - width / 2)
+        let y = floor(selection.midY - (height - Self.top + Self.bottom) / 2)
+        frame = CGRect(x:min(max(x,visible.minX),visible.maxX - width),
+                       y:min(max(y,visible.minY),visible.maxY - height),width:width,height:height)
+
+        // Keep small images over their source even if the wider toolbar hits an edge.
+        let canvasWidth = width - 2 * Self.padding, canvasHeight = height - Self.top - Self.bottom
+        let cx = selection.midX - frame.minX - Self.padding
+        let cy = frame.maxY - Self.top - selection.midY
+        imageCenter = CGPoint(x:max(imageSize.width/2,min(cx,canvasWidth - imageSize.width/2)),
+                              y:max(imageSize.height/2,min(cy,canvasHeight - imageSize.height/2)))
+    }
+}
+
 final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     private var compactFrame: NSRect?
@@ -8,9 +39,12 @@ final class FloatingPanel: NSPanel {
         let host = NSHostingView(rootView:Panel(m:model))
         host.sizingOptions = []
         contentView = host
-        model.resizeForImage = { [weak self] expanded in
+        model.resizeForImage = { [weak self] expanded, capture in
             guard let self else { return }
-            if expanded, let area = (screen ?? NSScreen.main)?.visibleFrame {
+            if expanded, let capture {
+                compactFrame = frame
+                setFrame(capture.frame,display:true)
+            } else if expanded, let area = (screen ?? NSScreen.main)?.visibleFrame {
                 compactFrame = frame
                 let size = NSSize(width:max(frame.width,floor(area.width * 0.9)),
                                   height:max(frame.height,floor(area.height * 0.9)))
@@ -52,7 +86,7 @@ struct Panel: View {
                     Divider()
                 }
                 if m.page == .vault && m.vault == nil { locked }
-                else if m.ids.isEmpty { empty }
+                else if !m.imageExpanded && m.ids.isEmpty { empty }
                 else {
                     HStack(spacing:0) {
                         if !m.imageExpanded {
@@ -278,6 +312,7 @@ struct Record: View {
                 .onTapGesture { m.selected = id }
                 .simultaneousGesture(TapGesture(count:2).onEnded {
                     if row != nil { m.pasteHistory(id,wholeRecord:true) }
+                    else { m.pasteVault(id) }
                 })
             if let destination {
                 Button { m.openLink(destination) } label: {
@@ -315,7 +350,7 @@ struct Detail: View {
         self.clip = clip
         _showingText = State(initialValue:clip.cellText != nil)
     }
-    private var recognized: String? { m.rows.first { $0.id == clip.id }?.recognizedText }
+    private var recognized: String? { m.previewRow(clip.id)?.recognizedText }
     private var isImage: Bool { clip.kind == .image }
     private func linkBar(_ url: URL) -> some View {
         HStack(spacing:7) {
@@ -351,10 +386,7 @@ struct Detail: View {
             Button { m.setImageExpanded(false) } label: {
                 Label("Geri",systemImage:"chevron.left")
             }.keyboardShortcut(.cancelAction).help("Geçmişe dön (Esc)")
-            Picker("Görsel modu",selection:Binding(get:{ m.imageEditing },set:{ editing in
-                if editing { showingText = false }
-                m.setImageEditing(editing)
-            })) {
+            Picker("Görsel modu",selection:Binding(get:{ m.imageEditing },set:m.setImageEditing)) {
                 Text("Çizim").tag(true)
                 Text("Metin seç").tag(false)
             }.labelsHidden().pickerStyle(.segmented).frame(width:210)
@@ -363,7 +395,7 @@ struct Detail: View {
                 Text(m.message).font(.callout).foregroundStyle(.secondary).lineLimit(1)
             }
             copyText.fixedSize().help("Özgün görseldeki metni kopyala")
-        }.frame(height:32)
+        }.frame(height:CaptureLayout.header)
     }
     private var zoomBar: some View {
         HStack(spacing:10) {
@@ -381,7 +413,7 @@ struct Detail: View {
     var body: some View {
         let destination = clip.browserURL
         let previewText = destination == nil ? (clip.text ?? clip.url) : (clip.url ?? clip.text)
-        VStack(spacing:9) {
+        VStack(spacing:CaptureLayout.headerGap) {
             if m.imageExpanded {
                 imageHeader
                 if !m.imageEditing {
@@ -464,7 +496,10 @@ struct Detail: View {
                 if clip.files.isEmpty { meta("Boyut",clip.size) }
                 else { meta("Konum","Bu Mac") }
             }
-        }.padding(19)
+        }.padding(CaptureLayout.padding)
+        .onChange(of:m.imageEditing,initial:true) { _,editing in
+            if editing { showingText = false }
+        }
     }
     func meta(_ name: String,_ value: String) -> some View {
         HStack { Text(name).foregroundStyle(.secondary); Spacer(); Text(value).lineLimit(1) }.font(.system(size:12))

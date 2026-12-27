@@ -264,7 +264,18 @@ struct Checks {
             return PanelShortcut.action(for:event)
         }
         check(route(PanelShortcut.history.hotKeyID) == .history && route(PanelShortcut.vault.hotKeyID) == .vault &&
-              route(EventHotKeyID(signature:0,id:2)) == nil,"route panel and vault hotkeys independently")
+              route(PanelShortcut.imageEditor.hotKeyID) == .imageEditor &&
+              route(PanelShortcut.screenshot.hotKeyID) == .screenshot &&
+              route(PanelShortcut.screenText.hotKeyID) == .screenText &&
+              route(EventHotKeyID(signature:0,id:2)) == nil,"route panel, vault, image editor and screenshot hotkeys independently")
+        let text = PanelShortcut.screenText
+        check(text.keyCode == UInt32(kVK_ANSI_T) && text.options[text.defaultChoice].modifiers == optionKey | shiftKey &&
+              text.canDisable && text.preference != PanelShortcut.screenshot.preference,"independent Option Shift T shortcut")
+        let capture = PanelShortcut.screenshot
+        check(capture.keyCode == UInt32(kVK_ANSI_G) && capture.options[capture.defaultChoice].modifiers == optionKey | shiftKey &&
+              capture.preference != PanelShortcut.imageEditor.preference &&
+              !PanelShortcut.imageEditor.options.contains { $0.modifiers == optionKey | shiftKey },
+              "Option Shift G is independent of existing image shortcuts")
 
         let model = try Model(directory:directory,board:board)
         model.show(.history)
@@ -285,13 +296,28 @@ struct Checks {
         check(model.page == .edit && model.draft.title == "Draft" && presentations == 1,"vault shortcut preserves a draft")
     }
     @MainActor static func checkImageShortcuts(at directory: URL, board: Board) async throws {
-        var clip = Clip(source:"Test")
+        var clip = Clip(source:"Older",date:Date(timeIntervalSince1970:1))
         clip.png = screenshot([])
         let history = try History(at:directory)
-        try history.insert(clip)
-        try history.saveRecognizedText("",for:Row(clip))
+        var text = Clip(source:"Test")
+        text.text = "Newest text"
+        try history.insert(text)
         let model = try Model(directory:directory,board:board)
         model.show(.history)
+        model.openImageFromShortcut()
+        check(!model.imageExpanded && !model.message.isEmpty,"report missing image without expanding the panel")
+        var recent = Clip(source:"Recent",date:Date(timeIntervalSince1970:2))
+        recent.png = screenshot(["Recent"])
+        for image in [clip,recent] {
+            try history.insert(image)
+            try history.saveRecognizedText("",for:Row(image))
+        }
+        try model.reload()
+        model.openImageFromShortcut()
+        check(model.imageEditing && model.selected == recent.id,"skip newer text to edit the latest image")
+        model.setImageExpanded(false)
+        model.query = "Older"
+        model.selectPreviewText("Selection",for:clip.id)
         let panel = FloatingPanel(contentRect:NSRect(x:0,y:0,width:706,height:476),styleMask:.borderless,backing:.buffered,defer:false)
         panel.install(model)
         panel.alphaValue = 0
@@ -304,7 +330,9 @@ struct Checks {
                                         context:nil,characters:key,charactersIgnoringModifiers:key,isARepeat:false,keyCode:key == "c" ? 8 : 6)!
             return model.handleImageShortcut(event)
         }
-        model.setImageExpanded(true)
+        model.openImageFromShortcut()
+        check(model.imageEditing && model.selected == clip.id && model.query == "Older" && model.previewSelection.isEmpty,
+              "edit the selected image directly and preserve its filter")
         try await Task.sleep(for:.milliseconds(150))
         panel.layoutIfNeeded()
         guard let surface = findView(ImageDrawingSurface.DrawingView.self,in:panel.contentView!) else { fatalError("Missing drawing surface") }
@@ -321,17 +349,22 @@ struct Checks {
         model.setImageEditing(false)
         try await Task.sleep(for:.milliseconds(100))
         check(!shortcut("c") && panel.isVisible,"text mode leaves copy to text selection")
-        model.setImageEditing(true)
+        model.openImageFromShortcut()
+        model.openImageFromShortcut()
         try await Task.sleep(for:.milliseconds(100))
         check(shortcut("c") && !panel.isVisible && !model.imageExpanded,"image copy closes the whole panel")
         guard let png = board.board.data(forType:.png), let rep = NSBitmapImageRep(data:png) else { fatalError("Missing edited PNG") }
         let first = rep.colorAt(x:250,y:250)!.usingColorSpace(.sRGB)!
         let second = rep.colorAt(x:750,y:250)!.usingColorSpace(.sRGB)!
         check(first.redComponent > 0.8 && first.greenComponent < 0.5 && second.greenComponent > 0.9,"copy contains only the restored rectangle")
+        let savedID = model.rows[0].id
+        check(try model.rows.count == 4 && history.clip(savedID).png == png && history.clip(clip.id).png == clip.png,
+              "Command C saves the edited PNG at the top and preserves the original")
+        check(board.take(source:"Test",excluded:false) == nil,"polling cannot record a second copy of the edited image")
 
         model.show(.history)
         panel.orderFrontRegardless()
-        model.setImageExpanded(true)
+        model.openImageFromShortcut()
         try await Task.sleep(for:.milliseconds(150))
         panel.layoutIfNeeded()
         let previous = board.board.changeCount
@@ -339,6 +372,117 @@ struct Checks {
         try await Task.sleep(for:.milliseconds(100))
         check(board.board.changeCount != previous && board.board.data(forType:.png) != nil &&
               !panel.isVisible && !model.imageExpanded,"image copy button writes a PNG and closes the whole panel")
+        check(try model.rows.count == 4 && model.rows[0].id != savedID && history.clip(model.rows[0].id).png == png &&
+              board.board.data(forType:.png) == png,"copy button refreshes the same image without duplicate history entries")
+        try await waitForScans(model)
+    }
+    static func checkCaptureLayout() {
+        let visible = CGRect(x:-1920,y:60,width:1920,height:1050)
+        let selection = CGRect(x:-1640,y:320,width:800,height:400)
+        for dx: CGFloat in [-1,1] {
+            for dy: CGFloat in [-1,1] {
+                let start = CGPoint(x:selection.midX - dx*385,y:selection.midY - dy*190)
+                let end = CGPoint(x:selection.midX + dx*400,y:selection.midY + dy*200)
+                check(CapturedRegion.bounds(pixels:CGSize(width:1600,height:800),scale:2,start:start,end:end) == selection,
+                      "recover Retina selection in any drag direction")
+            }
+        }
+        let layout = CaptureLayout(selection:selection,visible:visible)
+        check(layout.imageSize == selection.size && layout.frame.minX + CaptureLayout.padding == selection.minX &&
+              layout.frame.maxY - CaptureLayout.top == selection.maxY,"keep source location on a secondary display")
+        let tiny = CGRect(x:-1890,y:400,width:100,height:40)
+        let small = CaptureLayout(selection:tiny,visible:visible)
+        check(small.frame.width == 706 && small.imageSize == tiny.size && visible.contains(small.frame) &&
+              small.frame.minX + CaptureLayout.padding + small.imageCenter.x == tiny.midX,
+              "shift toolbar onscreen without moving or enlarging a small selection")
+        let huge = CaptureLayout(selection:visible,visible:visible)
+        check(visible.contains(huge.frame) && huge.frame.width <= visible.width * 0.9 &&
+              huge.frame.height <= visible.height * 0.9 &&
+              abs(huge.imageSize.width/huge.imageSize.height - visible.width/visible.height) < 0.001,
+              "fit a large capture within 90 percent without distortion")
+        for x in [visible.minX,visible.maxX-280] {
+            for y in [visible.minY,visible.maxY-130] {
+                let corner = CaptureLayout(selection:CGRect(x:x,y:y,width:280,height:130),visible:visible)
+                check(visible.contains(corner.frame),"keep capture editor inside visible corners")
+            }
+        }
+    }
+    @MainActor static func checkRegionCapture(at directory: URL, board: Board) async throws {
+        checkCaptureLayout()
+        let model = try Model(directory:directory,board:board)
+        model.show(.history)
+        model.paused = true
+        let panel = FloatingPanel(contentRect:NSRect(x:0,y:0,width:706,height:476),styleMask:.borderless,backing:.buffered,defer:false)
+        panel.install(model)
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        let file = directory.appendingPathComponent("selection.png")
+        let change = board.board.changeCount
+        check(try RegionCapture.readSelection(at:file,status:1) == nil,"Esc cancels capture without a fallback image")
+        try Data("broken".utf8).write(to:file)
+        do {
+            _ = try RegionCapture.readSelection(at:file,status:0)
+            fatalError("accepted invalid screenshot")
+        } catch is Problem { print("OK reject unreadable capture") }
+        let png = screenshot(["Capture"])
+        try png.write(to:file)
+        guard let data = try RegionCapture.readSelection(at:file,status:0) else { fatalError("Missing selection") }
+        let compact = panel.frame
+        let visible = NSScreen.main!.visibleFrame
+        let selection = CGRect(x:floor(visible.midX-340),y:floor(visible.midY-160),width:625,height:250)
+        let region = CapturedRegion(png:data.png,bounds:selection)
+        check(data.pixels == CGSize(width:1250,height:500),"read native capture pixel size")
+        model.openScreenshot(region,visibleFrame:visible)
+        let id = model.selected!
+        try await Task.sleep(for:.milliseconds(200))
+        panel.layoutIfNeeded()
+        check(model.imageEditing && model.current?.png == png && model.rows.isEmpty &&
+              findView(ImageDrawingSurface.DrawingView.self,in:panel.contentView!) != nil,
+              "edit captured pixels with empty history and recording paused")
+        let surface = findView(ImageDrawingSurface.DrawingView.self,in:panel.contentView!)!
+        let actual = panel.convertToScreen(surface.convert(surface.bounds,to:nil))
+        let layout = CaptureLayout(selection:selection,visible:visible)
+        check(panel.frame == layout.frame && abs(actual.midX - (panel.frame.minX + CaptureLayout.padding + layout.imageCenter.x)) < 1 &&
+              abs(actual.midY - (panel.frame.maxY - CaptureLayout.top - layout.imageCenter.y)) < 1 &&
+              abs(actual.width - layout.imageSize.width) < 1 && abs(actual.height - layout.imageSize.height) < 1,
+              "drawing surface aligns with selection in screen coordinates")
+        var other = Clip(source:"Test")
+        other.text = "Unrelated"
+        try model.history.insert(other)
+        try model.reload()
+        try await waitForScans(model)
+        check(model.selected == id && model.imageEditing && model.previewRow(id)?.recognizedText?.contains("Capture") == true,
+              "history refresh and local text recognition preserve capture")
+        check(try model.history.rows().map(\.id) == [other.id] && board.board.changeCount == change,
+              "capture leaves the pasteboard and persistent history alone")
+        model.setImageExpanded(false)
+        check(model.current?.id == other.id && model.previewRow(id) == nil,"back discards the temporary capture")
+        check(panel.frame == compact,"restore original clipboard panel after capture")
+        model.openScreenshot(region,visibleFrame:visible)
+        try await Task.sleep(for:.milliseconds(150))
+        panel.layoutIfNeeded()
+        model.onClose = { [weak model] in model?.dismiss() }
+        let enter = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                                     windowNumber:panel.windowNumber,context:nil,characters:"\r",charactersIgnoringModifiers:"\r",
+                                     isARepeat:false,keyCode:36)!
+        check(panel.performKeyEquivalent(with:enter),"Enter triggers the image copy button")
+        try await Task.sleep(for:.milliseconds(150))
+        check(!model.imageExpanded && board.board.changeCount != change &&
+              board.board.data(forType:.png).flatMap { NSBitmapImageRep(data:$0) }?.pixelsWide == 1250,
+              "copy the capture at its original resolution and dismiss")
+        let persisted = try History(at:directory)
+        check(try persisted.rows().count == 2 && model.rows.first?.kind == .image &&
+              persisted.clip(model.rows[0].id).png == png && board.board.data(forType:.png) == png,
+              "Enter saves the same capture to persistent history while background recording is paused")
+        try await waitForScans(model)
+        let copied = try await model.copyScreenText(png)
+        check(copied && board.board.string(forType:.string)?.contains("Capture") == true &&
+              board.board.data(forType:.png) == nil && !model.imageExpanded &&
+              board.take(source:"Test",excluded:false) == nil,"copy only screen text without opening editor or recording")
+        let beforeBlank = board.board.changeCount
+        let blank = try await model.copyScreenText(screenshot([]))
+        check(!blank && board.board.changeCount == beforeBlank,"blank selection preserves clipboard")
     }
     @MainActor static func main() async throws {
         var checks = 0
@@ -433,9 +577,16 @@ struct Checks {
         _ = NSApplication.shared
         let pb = NSPasteboard.withUniqueName()
         defer { pb.releaseGlobally() }
+        // A failed write keeps the editor open, masking a missing pasteboard service.
+        pb.clearContents()
+        guard pb.setString("Pano",forType:.string), pb.string(forType:.string) == "Pano" else {
+            throw Problem("Test panosuna erişilemiyor. make test komutunu pano erişimi olan bir macOS oturumunda çalıştır.")
+        }
+        pb.clearContents()
         let a = Board(pb), b = Board(pb)
         try checkVaultShortcut(at:base.appendingPathComponent("vault-shortcut"),board:a)
         try await checkImageShortcuts(at:base.appendingPathComponent("editor"),board:a)
+        try await checkRegionCapture(at:base.appendingPathComponent("capture"),board:a)
         try checkSpreadsheet(at:base.appendingPathComponent("excel"),board:a)
         try await checkLinks(at:base.appendingPathComponent("links"),board:a)
         try await checkPreviewSelection(at:base.appendingPathComponent("preview"),board:a)

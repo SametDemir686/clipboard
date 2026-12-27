@@ -21,9 +21,12 @@ final class Model: ObservableObject {
     @Published private(set) var previewSelection = ""
     @Published private(set) var imageExpanded = false
     @Published private(set) var imageEditing = false
+    // A capture is a draft. Keep the original out of history and iCloud.
+    @Published private var screenshot: (clip: Clip, row: Row, layout: CaptureLayout)?
+    var captureLayout: CaptureLayout? { screenshot?.layout }
     let imageCommands = PassthroughSubject<ImageEditCommand,Never>()
     @Published private(set) var imageZoom: CGFloat = 1
-    var resizeForImage: (Bool) -> Void = { _ in }
+    var resizeForImage: (Bool,CaptureLayout?) -> Void = { _,_ in }
     static let maxZoom: CGFloat = 8
     @Published var copied: UUID?
     @Published private(set) var failedScans = Set<UUID>()
@@ -69,10 +72,15 @@ final class Model: ObservableObject {
         scheduleScans()
     }
     var filtered: [Row] { query.isEmpty ? rows : rows.filter { $0.matches(query) } }
+    func previewRow(_ id: UUID) -> Row? {
+        if let screenshot, screenshot.clip.id == id { return screenshot.row }
+        return rows.first { $0.id == id }
+    }
     private var nextScan: Row? {
         func pending(_ row: Row) -> Bool {
             row.kind == .image && row.recognizedText == nil && !failedScans.contains(row.id)
         }
+        if let row = screenshot?.row, pending(row) { return row }
         return rows.first { $0.id == selected && pending($0) } ?? rows.first(where:pending)
     }
     var hasPendingScans: Bool { nextScan != nil }
@@ -83,12 +91,17 @@ final class Model: ObservableObject {
             defer { scanning = false }
             while let row = nextScan {
                 do {
+                    if let capture = screenshot?.clip, capture.id == row.id, let png = capture.png {
+                        let text = try await Task.detached(priority:.utility) { try ImageText.recognize(png) }.value
+                        if screenshot?.clip.id == row.id { screenshot?.row.recognizedText = text }
+                        continue
+                    }
                     let text = try await ImageText.index(row,directory:directory)
                     guard let i = rows.firstIndex(where:{ $0.id == row.id }) else { continue }
                     rows[i].recognizedText = text
                     if page == .history && selected == nil { selectFirst() }
                 } catch {
-                    if rows.contains(where:{ $0.id == row.id }) { failedScans.insert(row.id) }
+                    if previewRow(row.id) != nil { failedScans.insert(row.id) }
                 }
             }
         }
@@ -97,12 +110,44 @@ final class Model: ObservableObject {
         failedScans.remove(id)
         scheduleScans()
     }
+    func openScreenshot(_ region: CapturedRegion, visibleFrame: CGRect) {
+        if page != .history || imageExpanded { show(.history) }
+        clearPreviewSelection()
+        var clip = Clip(source:"Ekran görüntüsü")
+        clip.png = region.png
+        screenshot = (clip,Row(clip),CaptureLayout(selection:region.bounds,visible:visibleFrame))
+        selected = clip.id
+        setImageExpanded(true)
+        scheduleScans()
+    }
+    func openImageFromShortcut() {
+        guard auth == nil, page != .edit, page != .preferences else { return }
+        if imageExpanded {
+            setImageEditing(true)
+            return
+        }
+        if page != .history { show(.history) }
+        let selection = rows.first { $0.id == selected && $0.kind == .image }
+        guard let image = selection ?? rows.first(where:{ $0.kind == .image }) else {
+            tell("Geçmişte görsel yok. Önce bir görsel kopyala.")
+            return
+        }
+        if !image.matches(query) { query = "" }
+        selected = image.id
+        clearPreviewSelection()
+        setImageExpanded(true)
+    }
     func setImageExpanded(_ expanded: Bool) {
         guard expanded != imageExpanded, !expanded || current?.kind == .image else { return }
         imageZoom = 1
         imageEditing = expanded && previewSelection.isEmpty
         imageExpanded = expanded
-        resizeForImage(expanded)
+        if !expanded, let id = screenshot?.clip.id {
+            screenshot = nil
+            failedScans.remove(id)
+            if selected == id { selectFirst() }
+        }
+        resizeForImage(expanded,captureLayout)
     }
     func setImageEditing(_ editing: Bool) {
         guard imageExpanded, imageEditing != editing else { return }
@@ -155,7 +200,7 @@ final class Model: ObservableObject {
         }
     }
     func copyPreviewText(_ id: UUID) {
-        guard page == .history, selected == id, let row = rows.first(where:{ $0.id == id }),
+        guard page == .history, selected == id, let row = previewRow(id),
               row.kind != .files else { return }
         let text = previewSelection.isEmpty ? (row.recognizedText ?? "") : previewSelection
         guard !text.isEmpty else { return }
@@ -163,6 +208,17 @@ final class Model: ObservableObject {
             try putPlainText(text)
             tell(previewSelection.isEmpty ? "Metin kopyalandı" : "Seçim kopyalandı")
         } catch { tell(error.localizedDescription) }
+    }
+    func copyScreenText(_ png: Data) async throws -> Bool {
+        let change = board.board.changeCount
+        let text = try await Task.detached(priority:.userInitiated) {
+            try ImageText.recognize(png)
+        }.value
+        try Task.checkCancellation()
+        guard !text.isEmpty else { return false }
+        guard board.board.changeCount == change else { throw Problem("Pano değişti, metin kopyalanmadı.") }
+        try putPlainText(text)
+        return true
     }
     private func putPlainText(_ text: String) throws {
         var content = Clip(source:"Pano")
@@ -176,6 +232,7 @@ final class Model: ObservableObject {
     private var cached: Clip?
     var current: Clip? {
         guard page == .history, let selected else { return nil }
+        if let screenshot, screenshot.clip.id == selected { return screenshot.clip }
         if cached?.id != selected { cached = try? history.clip(selected) }
         return cached
     }
@@ -195,9 +252,9 @@ final class Model: ObservableObject {
         let latest = try history.rows()
         guard latest.map(\.id) != rows.map(\.id) else { return }
         rows = latest
-        failedScans.formIntersection(rows.map(\.id))
+        failedScans = failedScans.filter { previewRow($0) != nil }
         if let id = cached?.id, !rows.contains(where: { $0.id == id }) { cached = nil }
-        if page == .history && !ids.contains(where: { $0 == selected }) { selectFirst() }
+        if page == .history && screenshot == nil && !ids.contains(where: { $0 == selected }) { selectFirst() }
         scheduleScans()
     }
     func start() {
@@ -248,6 +305,13 @@ final class Model: ObservableObject {
                 selected = id
                 try board.put(history.clip(id))
             }
+            onPaste()
+        } catch { tell(error.localizedDescription) }
+    }
+    func pasteVault(_ id: UUID) {
+        guard page == .vault, let entry = accounts.first(where: { $0.id == id }) else { return }
+        do {
+            try board.putSecret(entry.password)
             onPaste()
         } catch { tell(error.localizedDescription) }
     }
